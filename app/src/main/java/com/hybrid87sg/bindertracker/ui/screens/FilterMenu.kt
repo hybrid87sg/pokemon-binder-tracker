@@ -465,6 +465,8 @@ internal fun FilterResults(
     onOpen: (FilterLogic.Item) -> Unit,
     onShowInBinder: (FilterLogic.Item) -> Unit,
     modifier: Modifier = Modifier,
+    /** The Filter button, kept at the bottom right so filters can still be changed or cleared. */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val neon = BatchNeon
     val perPage = (columns * rows).coerceAtLeast(1)
@@ -548,6 +550,10 @@ internal fun FilterResults(
                 modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
             )
             ResultsArrow(com.hybrid87sg.bindertracker.R.drawable.ic_chevron_right, "Next results", page < pages.size - 1) { page++ }
+            if (trailing != null) {
+                Spacer(Modifier.width(8.dp))
+                trailing()
+            }
         }
     }
 }

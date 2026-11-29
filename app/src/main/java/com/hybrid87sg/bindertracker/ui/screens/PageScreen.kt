@@ -1000,6 +1000,9 @@ fun PageScreen(
                 onOpen = { item -> onViewCard(item.pageId, item.position) },
                 onShowInBinder = { item -> filterTogether = false; if (item.pageId != pageId) goToPage(item.pageId) },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
+                // The results pages replace the page arrows, so the Filter button must come along
+                // (otherwise there is no way to change or clear the filter).
+                trailing = { FilterIconButton(filter.count, filterOpen) { filterOpen = !filterOpen } },
             )
         } else {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
