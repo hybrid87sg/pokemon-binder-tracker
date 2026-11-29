@@ -2,7 +2,6 @@ package com.hybrid87sg.bindertracker.ui.screens
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.ExperimentalLayoutApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,7 +51,6 @@ data class DexSlot(val dexId: Int, val info: PokedexInfo? = null, val failed: Bo
  * height, weight, first game, region and the evolution line.
  * Unfolded it is always open; folded it is one line you tap to open.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PokedexBox(
     slot: DexSlot,
@@ -110,7 +108,6 @@ fun PokedexBox(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DexDetails(info: PokedexInfo, cardText: String?, ownedNames: Set<String>) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
