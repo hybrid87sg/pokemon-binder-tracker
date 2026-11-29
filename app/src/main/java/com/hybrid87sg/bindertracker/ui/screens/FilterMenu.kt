@@ -100,7 +100,7 @@ internal fun FilterIconButton(count: Int, open: Boolean, sorted: Boolean = false
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics {
                     contentDescription = listOfNotNull(
-                        "Filter and sort",
+                        "Filter",
                         if (count > 0) "$count filter${if (count == 1) "" else "s"} on" else null,
                         if (sorted) "sorted" else null,
                     ).joinToString(", ")
