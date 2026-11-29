@@ -46,7 +46,8 @@ interface PageDao {
         """
         SELECT pockets.position, pockets.isEmpty, pockets.cardId,
           cards.name AS cardName, cards.localId AS cardNumber, cards.setName, cards.imageUrl,
-          cards.rarity, cards.setId, cards.seriesId
+          cards.rarity, cards.setId, cards.seriesId,
+          pockets.addedAt, cards.seriesOrder, cards.types, cards.category
         FROM pockets LEFT JOIN cards ON cards.id = pockets.cardId
         WHERE pockets.pageId = :pageId ORDER BY pockets.position
         """,
@@ -61,7 +62,8 @@ interface PageDao {
         """
         SELECT pockets.pageId, pockets.position, pockets.isEmpty, pockets.cardId,
           cards.name AS cardName, cards.localId AS cardNumber, cards.setName, cards.imageUrl,
-          cards.rarity, cards.setId, cards.seriesId
+          cards.rarity, cards.setId, cards.seriesId,
+          pockets.addedAt, cards.seriesOrder, cards.types, cards.category
         FROM pockets INNER JOIN pages ON pages.id = pockets.pageId
         LEFT JOIN cards ON cards.id = pockets.cardId
         WHERE pages.binderId = :binderId ORDER BY pages.createdAt, pockets.position
@@ -81,18 +83,41 @@ interface PageDao {
     suspend fun swapPockets(pageA: String, positionA: Int, pageB: String, positionB: Int): List<Pocket> {
         val a = getPocket(pageA, positionA) ?: Pocket(pageA, positionA)
         val b = getPocket(pageB, positionB) ?: Pocket(pageB, positionB)
-        val newA = a.copy(cardId = b.cardId, isEmpty = b.isEmpty)
-        val newB = b.copy(cardId = a.cardId, isEmpty = a.isEmpty)
-        upsertPocket(newA)
-        upsertPocket(newB)
+        // Each card takes its "added" date with it, so moving never changes it.
+        val newA = a.copy(cardId = b.cardId, isEmpty = b.isEmpty, addedAt = b.addedAt ?: b.cardId?.let { Pocket.ADDED_BEFORE_DATES })
+        val newB = b.copy(cardId = a.cardId, isEmpty = a.isEmpty, addedAt = a.addedAt ?: a.cardId?.let { Pocket.ADDED_BEFORE_DATES })
+        writePocket(newA)
+        writePocket(newB)
         return listOf(newA, newB)
+    }
+
+    /**
+     * Saves a pocket and returns it as saved. When [pocket] doesn't say when
+     * its card went in ([Pocket.addedAt] null), it is worked out here: the
+     * same card that was already in this pocket keeps its date, a different
+     * card gets "now", and a pocket with no card has no date.
+     */
+    @Transaction
+    suspend fun upsertPocket(pocket: Pocket): Pocket {
+        val saved = when {
+            pocket.cardId == null -> pocket.copy(addedAt = null)
+            pocket.addedAt != null -> pocket
+            else -> {
+                val before = getPocket(pocket.pageId, pocket.position)
+                val kept = before?.addedAt?.takeIf { before.cardId == pocket.cardId }
+                pocket.copy(addedAt = kept ?: System.currentTimeMillis())
+            }
+        }
+        writePocket(saved)
+        return saved
     }
 
     @Insert
     suspend fun insertPage(page: Page)
 
+    /** Saves exactly this pocket. Most code wants [upsertPocket], which also dates new cards. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertPocket(pocket: Pocket)
+    suspend fun writePocket(pocket: Pocket)
 
     /**
      * Fills a pocket with a card the camera recognised, but only if the
@@ -101,11 +126,11 @@ interface PageDao {
      */
     @Query(
         """
-        UPDATE pockets SET cardId = :cardId
+        UPDATE pockets SET cardId = :cardId, addedAt = :addedAt
         WHERE pageId = :pageId AND position = :position AND cardId IS NULL AND isEmpty = 0
         """,
     )
-    suspend fun fillPocketIfUnset(pageId: String, position: Int, cardId: String): Int
+    suspend fun fillPocketIfUnset(pageId: String, position: Int, cardId: String, addedAt: Long = System.currentTimeMillis()): Int
 
     @Query("SELECT * FROM pockets WHERE pageId = :pageId")
     suspend fun pocketsOf(pageId: String): List<Pocket>

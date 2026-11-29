@@ -144,6 +144,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Remember the day this phone started saving when cards go in (Sort by: Date collected).
+        com.hybrid87sg.bindertracker.ui.screens.SortPrefs(this).datesSince
         if (savedInstanceState == null) { readJoinLink(intent); readInstallTap(intent) }
         // App updates and the card list download in the background (WorkManager).
         BackgroundDownloads.schedule(this)

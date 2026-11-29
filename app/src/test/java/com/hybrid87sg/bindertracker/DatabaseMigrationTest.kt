@@ -87,6 +87,9 @@ class DatabaseMigrationTest {
                 "INSERT INTO binders (id, ownerId, name, colorHex, columns, rows, createdAt) " +
                     "VALUES ('b1', 'local', 'Kanto', '#1F3A5F', 3, 3, 1000)",
             )
+            db.execSQL("INSERT INTO pages (id, binderId, photoPath, guideLeft, guideTop, guideRight, guideBottom, createdAt) VALUES ('p1', 'b1', NULL, 0, 0, 1, 1, 2000)")
+            db.execSQL("INSERT INTO pockets (pageId, position, cardId, isEmpty) VALUES ('p1', 0, 'base1-4', 0)")
+            db.execSQL("INSERT INTO pockets (pageId, position, cardId, isEmpty) VALUES ('p1', 1, NULL, 0)")
             db.version = 3
         }
 
@@ -103,6 +106,10 @@ class DatabaseMigrationTest {
         assertEquals(false, binder.countSecretRares)
         db.binderDao().update(binder.copy(followedSets = "base1,sv03.5"))
         assertEquals(listOf("base1", "sv03.5"), db.binderDao().get("b1")!!.followedSetIds)
+        // 6 -> 7: cards already in pockets are marked "before dates were kept"; empty pockets have no date.
+        val pockets = db.pageDao().pocketsOf("p1").associateBy { it.position }
+        assertEquals(0L, pockets[0]?.addedAt)
+        assertEquals(null, pockets[1]?.addedAt)
         db.close()
     }
 }

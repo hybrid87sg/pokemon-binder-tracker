@@ -77,7 +77,7 @@ internal fun searchFilterValueName(s: SearchFilter.Section, v: String, expansion
 @Composable
 internal fun BoxScope.SearchFilterFab(count: Int, open: Boolean, onClick: () -> Unit) {
     Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = LocalTabBarClearance.current + 12.dp)) {
-        FilterIconButton(count, open, onClick)
+        FilterIconButton(count, open, onClick = onClick)
     }
 }
 

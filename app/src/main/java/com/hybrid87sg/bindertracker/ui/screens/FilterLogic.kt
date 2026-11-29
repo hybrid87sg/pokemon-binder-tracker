@@ -42,6 +42,13 @@ object FilterLogic {
         val owned: Boolean,
         // Its small picture (for the gathered results pages).
         val thumb: String? = null,
+        // For Sort by (see SortLogic): the printed number, when it went into the binder,
+        // the expansion's release order, and the energy types / kind from the card list.
+        val number: String = "",
+        val addedAt: Long? = null,
+        val seriesOrder: Int = 0,
+        val types: String = "",
+        val category: String = "",
     )
 
     /** What's ticked. Saved as a short list of words so it survives the phone unfolding. */
