@@ -95,10 +95,10 @@ object SearchSql {
         val args = mutableListOf<Any>()
         if (query != null) {
             if (query.name.isNotEmpty()) {
-                parts += "name LIKE '%' || ? || '%'"; args += query.name
+                parts += "name LIKE '%' || ? || '%'"; args.add(query.name)
             }
             if (query.number != null) {
-                parts += "(localId = ? OR ltrim(localId, '0') = ltrim(?, '0'))"; args += query.number; args += query.number
+                parts += "(localId = ? OR ltrim(localId, '0') = ltrim(?, '0'))"; args.add(query.number); args.add(query.number)
             }
         }
         val q = filter.quick
@@ -122,7 +122,7 @@ object SearchSql {
                 SearchFilter.Section.Rarity -> inList("rarity", picked.toList(), args)
                 // types is "Fire" or "Water,Psychic", so look for ",Fire," inside ",Water,Psychic,".
                 SearchFilter.Section.Type -> "(" + picked.joinToString(" OR ") { t ->
-                    args += "%,$t,%"; "(',' || types || ',') LIKE ?"
+                    args.add("%,$t,%"); "(',' || types || ',') LIKE ?"
                 } + ")"
                 SearchFilter.Section.Kind -> inList("category", picked.toList(), args)
             }
@@ -136,7 +136,7 @@ object SearchSql {
      */
     fun orderBy(query: CardIndex.Companion.Query?, args: MutableList<Any>): String = when {
         query != null && query.name.isNotEmpty() && query.number == null -> {
-            args += query.name
+            args.add(query.name)
             "CASE WHEN name LIKE ? || '%' THEN 0 ELSE 1 END, name, setName"
         }
         query != null -> "name, setName"
@@ -145,7 +145,7 @@ object SearchSql {
 
     private fun inList(column: String, values: List<String>, args: MutableList<Any>): String {
         if (values.isEmpty()) return "0"
-        args += values
+        args.addAll(values)
         return "$column IN (" + values.joinToString(",") { "?" } + ")"
     }
 }

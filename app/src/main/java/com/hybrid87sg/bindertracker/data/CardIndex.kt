@@ -56,7 +56,7 @@ class CardIndex(context: Context, private val dao: CardDao) {
         val where = SearchSql.where(query, filter, shinyRarities(isShiny))
         val args = where.args.toMutableList()
         val order = SearchSql.orderBy(query, args)
-        args += limit
+        args.add(limit)
         return dao.cardsWhere(SimpleSQLiteQuery("SELECT * FROM cards WHERE ${where.sql} ORDER BY $order LIMIT ?", args.toTypedArray()))
     }
 
