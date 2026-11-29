@@ -27,6 +27,12 @@ data class Page(
 /**
  * What one pocket on a page holds. Position counts left to right, top to
  * bottom, starting at 0. [cardId] is null until the card is identified.
+ *
+ * [addedAt] is when the card went into the binder (for "Sort by Date
+ * collected"), in milliseconds. Moving a card keeps its date.
+ * - null when writing = "work it out": the same card stays → keeps its date,
+ *   a new card → now (see [PageDao.upsertPocket]).
+ * - [ADDED_BEFORE_DATES] (0) = the card was there before the app kept dates.
  */
 @Entity(tableName = "pockets", primaryKeys = ["pageId", "position"])
 data class Pocket(
@@ -34,7 +40,12 @@ data class Pocket(
     val position: Int,
     val cardId: String? = null,
     val isEmpty: Boolean = false,
-)
+    val addedAt: Long? = null,
+) {
+    companion object {
+        const val ADDED_BEFORE_DATES = 0L
+    }
+}
 
 /** A page plus how many of its pockets have a card identified (for lists). */
 data class PageSummary(
@@ -59,6 +70,11 @@ data class PocketWithCard(
     val rarity: String? = null,
     val setId: String? = null,
     val seriesId: String? = null,
+    // For Sort by: when it went in, the expansion's release order, energy types and kind.
+    val addedAt: Long? = null,
+    val seriesOrder: Int? = null,
+    val types: String? = null,
+    val category: String? = null,
 )
 
 /** One pocket and its card, plus which page it is on (for the page picker). */
@@ -74,6 +90,13 @@ data class PagePocket(
     val rarity: String? = null,
     val setId: String? = null,
     val seriesId: String? = null,
+    val addedAt: Long? = null,
+    val seriesOrder: Int? = null,
+    val types: String? = null,
+    val category: String? = null,
 ) {
-    fun withoutPage() = PocketWithCard(position, isEmpty, cardId, cardName, cardNumber, setName, imageUrl, rarity, setId, seriesId)
+    fun withoutPage() = PocketWithCard(
+        position, isEmpty, cardId, cardName, cardNumber, setName, imageUrl, rarity, setId, seriesId,
+        addedAt, seriesOrder, types, category,
+    )
 }

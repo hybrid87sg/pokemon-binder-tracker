@@ -369,7 +369,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         pageDao.insertPocketsIfMissing((oldCount until newCount).map { Pocket(page.id, it) })
                     }
                 } else if (newCount < oldCount) {
-                    val moved = BinderResize.cardsThatDontFit(pages.map { pageDao.pocketsOf(it.id) }, newCount)
+                    val before = pages.map { pageDao.pocketsOf(it.id) }
+                    val moved = BinderResize.cardsThatDontFit(before, newCount)
+                    // Each moved card keeps the date it went into the binder (same order as [moved]).
+                    val movedDates = before.flatMap { pockets ->
+                        pockets.filter { it.position >= newCount && it.cardId != null }.sortedBy { it.position }.map { it.addedAt }
+                    }
                     pages.forEach { pageDao.deletePocketsFrom(it.id, newCount) }
                     // New pages go after the last existing page.
                     val start = maxOf(System.currentTimeMillis(), (pages.maxOfOrNull { it.createdAt } ?: 0L) + 1)
@@ -377,7 +382,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         val page = Page(binderId = binder.id, photoPath = null, createdAt = start + i)
                         pageDao.createPage(page, newCount)
                         cards.forEachIndexed { position, cardId ->
-                            pageDao.upsertPocket(Pocket(page.id, position, cardId = cardId))
+                            val addedAt = movedDates.getOrNull(i * newCount + position) ?: Pocket.ADDED_BEFORE_DATES
+                            pageDao.upsertPocket(Pocket(page.id, position, cardId = cardId, addedAt = addedAt))
                         }
                     }
                 }
@@ -1022,8 +1028,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Saves one pocket on the phone, and online so everyone sharing the binder sees it. */
     private suspend fun savePocket(pocket: Pocket) {
-        pageDao.upsertPocket(pocket)
-        pageDao.getPage(pocket.pageId)?.let { cloud.pocketChanged(it.binderId, pocket) }
+        val saved = pageDao.upsertPocket(pocket)
+        pageDao.getPage(pocket.pageId)?.let { cloud.pocketChanged(it.binderId, saved) }
     }
 
     // ---- Sharing ----

@@ -86,9 +86,9 @@ import com.hybrid87sg.bindertracker.ui.theme.AppColors
  * Glows neon with a count when on.
  */
 @Composable
-internal fun FilterIconButton(count: Int, open: Boolean, onClick: () -> Unit) {
+internal fun FilterIconButton(count: Int, open: Boolean, sorted: Boolean = false, onClick: () -> Unit) {
     val neon = BatchNeon
-    val on = count > 0
+    val on = count > 0 || sorted
     Box(Modifier.size(FilterFabSize)) {
         Box(
             Modifier.matchParentSize()
@@ -98,7 +98,13 @@ internal fun FilterIconButton(count: Int, open: Boolean, onClick: () -> Unit) {
                 .clip(CircleShape)
                 .background(if (on) neon else if (open) AppColors.Surface2 else AppColors.Group)
                 .clickable(role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = if (on) "Filter, $count on" else "Filter" },
+                .semantics {
+                    contentDescription = listOfNotNull(
+                        "Filter and sort",
+                        if (count > 0) "$count filter${if (count == 1) "" else "s"} on" else null,
+                        if (sorted) "sorted" else null,
+                    ).joinToString(", ")
+                },
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.material3.Icon(
@@ -107,12 +113,13 @@ internal fun FilterIconButton(count: Int, open: Boolean, onClick: () -> Unit) {
             )
         }
         if (on) {
-            // The count sits on the button's top-right edge.
+            // The count (and ↕ when sorted) sits on the button's top-right edge.
             Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp).size(20.dp).clip(CircleShape).background(OnNeon),
+                Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp).height(20.dp).widthIn(min = 20.dp)
+                    .clip(RoundedCornerShape(50)).background(OnNeon).padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("$count", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = neon)
+                Text((if (count > 0) "$count" else "") + (if (sorted) "↕" else ""), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = neon)
             }
         }
     }
@@ -126,14 +133,14 @@ internal val FilterFabSize = 56.dp
  * page arrows. It belongs to no row, so it stays put when the Results pages swap in.
  */
 @Composable
-internal fun BoxScope.FilterFab(visible: Boolean, count: Int, open: Boolean, onClick: () -> Unit) {
+internal fun BoxScope.FilterFab(visible: Boolean, count: Int, open: Boolean, sorted: Boolean = false, onClick: () -> Unit) {
     AnimatedVisibility(
         visible,
         enter = fadeIn() + scaleIn(initialScale = 0.8f),
         exit = fadeOut() + scaleOut(targetScale = 0.8f),
         modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 10.dp),
     ) {
-        FilterIconButton(count, open, onClick)
+        FilterIconButton(count, open, sorted, onClick)
     }
 }
 
@@ -181,6 +188,9 @@ internal fun BoxScope.FilterMenu(
     // Together = matches gathered onto results pages; false = in place.
     together: Boolean,
     onTogether: (Boolean) -> Unit,
+    // Sort by: a drop-down at the top of the menu (a way of looking only, see SortLogic).
+    sort: SortLogic.Sort,
+    onSort: (SortLogic.Sort) -> Unit,
     masterSet: Boolean?,
     onMasterSet: (Boolean) -> Unit,
     items: List<FilterLogic.Item>,
@@ -217,7 +227,7 @@ internal fun BoxScope.FilterMenu(
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Filter", style = MaterialTheme.typography.titleLarge, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                Text("Filter & sort", style = MaterialTheme.typography.titleLarge, color = AppColors.Ink, modifier = Modifier.weight(1f))
                 if (choice.active) {
                     Text(
                         "Clear all", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppColors.Muted,
@@ -233,6 +243,16 @@ internal fun BoxScope.FilterMenu(
             val tick: (Choice) -> Unit = { adding = true; onChange(it) }
             val search = remember { mutableStateMapOf<Section, String>() }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                SmallLabel("Sort by")
+                SortDropDown(sort, onSort, closeKey = visible)
+                if (sort.active) {
+                    Spacer(Modifier.height(8.dp))
+                    TwoWaySwitch(sort.by.up, sort.by.down, second = sort.reverse) { onSort(sort.copy(reverse = it)) }
+                    Text(
+                        "Shown on Sorted pages. Your cards stay where they are. Just on this phone.",
+                        fontSize = 12.sp, color = AppColors.Muted, modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+                    )
+                }
                 masterSet?.let { m ->
                     SmallLabel("Count")
                     MasterSetToggle(m, onMasterSet)
@@ -449,6 +469,65 @@ internal fun TypePicker(have: Set<String>, picked: Set<String>, onToggle: (Strin
     }
 }
 
+/**
+ * The "Sort by" box: shows the current sort; tap it and the six choices drop
+ * down underneath, pick one and it folds away again.
+ */
+@Composable
+private fun SortDropDown(sort: SortLogic.Sort, onSort: (SortLogic.Sort) -> Unit, closeKey: Boolean) {
+    val neon = BatchNeon
+    var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(closeKey) { expanded = false }
+    val shape = RoundedCornerShape(12.dp)
+    Column {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 46.dp).clip(shape)
+                .background(AppColors.Surface2)
+                .border(1.5.dp, if (sort.active) neon else AppColors.Border, shape)
+                .clickable(role = Role.DropdownList) { expanded = !expanded }
+                .semantics { contentDescription = "Sort by ${sort.by.label}" }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(sort.by.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppColors.Ink, modifier = Modifier.weight(1f))
+            com.hybrid87sg.bindertracker.ui.components.SmallIcon(
+                com.hybrid87sg.bindertracker.R.drawable.ic_expand_more, AppColors.Muted, Modifier.rotate(if (expanded) 180f else 0f),
+            )
+        }
+        AnimatedVisibility(expanded) {
+            Column(
+                Modifier.padding(top = 6.dp).fillMaxWidth().shadow(8.dp, shape).clip(shape)
+                    .background(AppColors.Surface2).padding(4.dp),
+            ) {
+                SortLogic.By.entries.forEach { by ->
+                    val on = by == sort.by
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                            .background(if (on) neon.copy(alpha = 0.16f) else Color.Transparent)
+                            .clickable(role = Role.RadioButton) {
+                                onSort(if (on) sort else SortLogic.Sort(by))
+                                expanded = false
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(18.dp).clip(CircleShape)
+                                .border(2.dp, if (on) neon else AppColors.BorderStrong, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { if (on) Box(Modifier.size(8.dp).clip(CircleShape).background(neon)) }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(by.label, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = AppColors.Ink)
+                            Text(by.hint, fontSize = 11.5.sp, color = AppColors.Muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** A two-way switch with a neon thumb, like Main set / Master set. */
 @Composable
 private fun TwoWaySwitch(first: String, secondLabel: String, second: Boolean, onChange: (Boolean) -> Unit) {
@@ -487,8 +566,13 @@ internal fun FilterResults(
     modifier: Modifier = Modifier,
     /** Room kept free at the right of the Results row (the floating Filter button sits there). */
     trailing: (@Composable () -> Unit)? = null,
+    /** Sort by is on: the line under each card says what it was sorted by ("#025", "3 Dec", "Fire"). */
+    sortLabel: ((FilterLogic.Item) -> String)? = null,
+    /** True when these are Sorted pages (teal stripes) rather than filter Results (neon stripes). */
+    sorted: Boolean = false,
 ) {
     val neon = BatchNeon
+    val stripe = if (sorted) SortTeal else neon
     val perPage = (columns * rows).coerceAtLeast(1)
     val pages = items.chunked(perPage)
     var page by remember { mutableIntStateOf(0) }
@@ -506,12 +590,12 @@ internal fun FilterResults(
             Column(
                 Modifier.clip(shape)
                     .drawBehind {
-                        // Purple stripes: these are results, not the binder's real pages.
-                        drawRect(neon)
+                        // Stripes: these are results / sorted pages, not the binder's real pages.
+                        drawRect(stripe)
                         val w = 10.dp.toPx()
                         var x = -size.height
                         while (x < size.width) {
-                            drawLine(neon.copy(alpha = 0.6f).compositeOverDark(), Offset(x, size.height), Offset(x + size.height, 0f), w)
+                            drawLine(stripe.copy(alpha = 0.6f).compositeOverDark(), Offset(x, size.height), Offset(x + size.height, 0f), w)
                             x += w * 2
                         }
                     }
@@ -522,7 +606,10 @@ internal fun FilterResults(
             ) {
                 if (items.isEmpty()) {
                     Box(Modifier.width(cell * columns + gap * (columns - 1)).height(160.dp), contentAlignment = Alignment.Center) {
-                        Text("Nothing matches. Try removing a filter.", color = AppColors.Muted, fontSize = 14.sp)
+                        Text(
+                            if (sorted) "No cards to show. Cards you add appear here." else "Nothing matches. Try removing a filter.",
+                            color = AppColors.Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                        )
                     }
                 }
                 shown.chunked(columns).forEach { row ->
@@ -550,7 +637,11 @@ internal fun FilterResults(
                                     )
                                 }
                                 Text(item.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (item.owned) AppColors.Ink else AppColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("Page ${pageNumberOf(item.pageId)}", fontSize = 11.sp, color = AppColors.AccentText, maxLines = 1)
+                                if (sortLabel != null) {
+                                    Text(sortLabel(item), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.AccentText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                } else {
+                                    Text("Page ${pageNumberOf(item.pageId)}", fontSize = 11.sp, color = AppColors.AccentText, maxLines = 1)
+                                }
                             }
                         }
                         repeat(columns - row.size) { Spacer(Modifier.width(cell)) }
@@ -565,7 +656,7 @@ internal fun FilterResults(
         ) {
             ResultsArrow(com.hybrid87sg.bindertracker.R.drawable.ic_chevron_left, "Previous results", page > 0) { page-- }
             Text(
-                if (pages.isEmpty()) "No results" else "Results ${page + 1} of ${pages.size}",
+                if (pages.isEmpty()) (if (sorted) "No cards" else "No results") else "${if (sorted) "Sorted" else "Results"} ${page + 1} of ${pages.size}",
                 style = MaterialTheme.typography.bodyLarge, color = AppColors.Ink,
                 modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
             )
@@ -588,6 +679,9 @@ private fun ResultsArrow(icon: Int, label: String, enabled: Boolean, onClick: ()
         contentAlignment = Alignment.Center,
     ) { com.hybrid87sg.bindertracker.ui.components.SmallIcon(icon, AppColors.Ink.copy(alpha = if (enabled) 1f else 0.35f), size = 24.dp) }
 }
+
+/** The Sorted pages' stripe colour (teal), so they look different from filter Results. */
+internal val SortTeal = Color(0xFF1F8A8A)
 
 /** A slightly darker stripe colour, so the stripes show on the neon. */
 private fun Color.compositeOverDark(): Color = Color(red * 0.82f, green * 0.82f, blue * 0.9f, 1f)

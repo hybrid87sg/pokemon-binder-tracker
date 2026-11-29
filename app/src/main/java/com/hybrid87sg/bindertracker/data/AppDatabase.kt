@@ -20,13 +20,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * 4: + binders.role / ownerName / memberCount (shared binders)
  * 5: + binders.followedSets / countSecretRares, cards.rarity / setOfficial (Missing cards)
  * 6: + cards.types / category (Search tab filter: Type and Card kind)
+ * 7: + pockets.addedAt (binder page Sort by: Date collected)
  */
 @Database(
     entities = [Binder::class, Card::class, Page::class, Pocket::class],
-    version = 6,
+    version = 7,
     exportSchema = true,
     // 1->2 and 2->3 are worked out by Room from the saved descriptions in app/schemas.
-    // 3->4, 4->5 and 5->6 are written by hand below (the version 4 description was never saved).
+    // 3->4 up to 6->7 are written by hand below (the version 4 description was never saved).
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -67,8 +68,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Sort by Date collected: when each card went into its pocket. Nobody knows
+         * that for cards already in binders, so they get 0 ("before dates were kept").
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `pockets` ADD COLUMN `addedAt` INTEGER")
+                db.execSQL("UPDATE `pockets` SET `addedAt` = 0 WHERE `cardId` IS NOT NULL")
+            }
+        }
+
         /** Every hand-written step, in order (the tests use the same list). */
-        val MIGRATIONS = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        val MIGRATIONS = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 
         /** Opens the database once and reuses it everywhere after that. */
         fun get(context: Context): AppDatabase =

@@ -45,7 +45,8 @@ object BackupFile {
         val pockets: List<PocketData>,
     )
 
-    data class PocketData(val position: Int, val cardId: String?, val isEmpty: Boolean)
+    // addedAt: when the card went in (null in backups made before dates were kept).
+    data class PocketData(val position: Int, val cardId: String?, val isEmpty: Boolean, val addedAt: Long? = null)
 
     /** The zip entry name for a page's photo. */
     fun photoName(pageId: String) = "$PHOTO_FOLDER$pageId.jpg"
@@ -97,6 +98,7 @@ object BackupFile {
         .put("position", position)
         .put("cardId", cardId ?: JSONObject.NULL)
         .put("isEmpty", isEmpty)
+        .put("addedAt", addedAt ?: JSONObject.NULL)
 
     private fun binderFromJson(o: JSONObject): BinderData {
         val pages = o.optJSONArray("pages") ?: JSONArray()
@@ -125,7 +127,10 @@ object BackupFile {
             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
             pockets = (0 until pockets.length()).map {
                 val p = pockets.getJSONObject(it)
-                PocketData(p.getInt("position"), p.optStringOrNull("cardId"), p.optBoolean("isEmpty", false))
+                PocketData(
+                    p.getInt("position"), p.optStringOrNull("cardId"), p.optBoolean("isEmpty", false),
+                    if (p.isNull("addedAt") || !p.has("addedAt")) null else p.optLong("addedAt"),
+                )
             },
         )
     }

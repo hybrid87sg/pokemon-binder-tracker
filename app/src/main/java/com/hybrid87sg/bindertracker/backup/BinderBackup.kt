@@ -52,7 +52,7 @@ class BinderBackup(
                     guideRight = page.guideRight,
                     guideBottom = page.guideBottom,
                     createdAt = page.createdAt,
-                    pockets = binderDao.pocketsOf(page.id).map { BackupFile.PocketData(it.position, it.cardId, it.isEmpty) },
+                    pockets = binderDao.pocketsOf(page.id).map { BackupFile.PocketData(it.position, it.cardId, it.isEmpty, it.addedAt) },
                 )
             }
             BackupFile.BinderData(
@@ -153,7 +153,9 @@ class BinderBackup(
                     val saved = p.pockets.associateBy { it.position }
                     for (position in 0 until binder.pocketsPerPage) {
                         val s = saved[position]
-                        pockets += Pocket(pageId, position, cardId = s?.cardId, isEmpty = s?.isEmpty ?: false)
+                        val cardId = s?.cardId
+                        val addedAt = if (cardId == null) null else s?.addedAt ?: Pocket.ADDED_BEFORE_DATES
+                        pockets += Pocket(pageId, position, cardId = cardId, isEmpty = s?.isEmpty ?: false, addedAt = addedAt)
                     }
                 }
                 binderDao.restoreBinder(binder, pages, pockets)

@@ -251,8 +251,15 @@ class CloudSync(
             val onPhone = pageDao.pocketsOf(doc.id).associateBy { it.position }
             for (position in 0 until count) {
                 val p = online?.get(position.toString()) as? Map<*, *>
-                val pocket = Pocket(doc.id, position, cardId = p?.get("c") as? String, isEmpty = p?.get("e") == true)
-                if (onPhone[position] != pocket) pageDao.upsertPocket(pocket)
+                val cardId = p?.get("c") as? String
+                // "a" = when the card went in. Phones on older app versions don't send it:
+                // then the same card keeps the date this phone has, and a new card is dated now.
+                val addedAt = (p?.get("a") as? Number)?.toLong()?.takeIf { cardId != null }
+                val pocket = Pocket(doc.id, position, cardId = cardId, isEmpty = p?.get("e") == true, addedAt = addedAt)
+                val old = onPhone[position]
+                val same = old != null && old.cardId == pocket.cardId && old.isEmpty == pocket.isEmpty &&
+                    (addedAt == null || old.addedAt == addedAt)
+                if (!same) pageDao.upsertPocket(pocket)
             }
             if (onPhone.keys.any { it >= count }) pageDao.deletePocketsFrom(doc.id, count)
         }
@@ -616,8 +623,9 @@ class CloudSync(
         POCKETS to pockets.filter { it.cardId != null || it.isEmpty }.associate { it.position.toString() to pocketDoc(it) },
     )
 
-    // "c" = which card, "e" = marked as an empty pocket. Short names keep the data small.
-    private fun pocketDoc(p: Pocket): Map<String, Any?> = mapOf("c" to p.cardId, "e" to p.isEmpty)
+    // "c" = which card, "e" = marked as an empty pocket, "a" = when the card went in
+    // (milliseconds; 0 = before the app kept dates). Short names keep the data small.
+    private fun pocketDoc(p: Pocket): Map<String, Any?> = mapOf("c" to p.cardId, "e" to p.isEmpty, "a" to p.addedAt?.takeIf { p.cardId != null })
 
     private fun leaveFields(uid: String): Map<String, Any> = mapOf(
         MEMBER_IDS to FieldValue.arrayRemove(uid),

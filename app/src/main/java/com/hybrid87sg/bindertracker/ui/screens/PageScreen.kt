@@ -269,6 +269,14 @@ fun PageScreen(
     // Together = the matching cards gathered onto their own results pages; false = in place (the rest go dark).
     var filterTogether by rememberSaveable { mutableStateOf(true) }
     androidx.activity.compose.BackHandler(enabled = filterOpen) { filterOpen = false }
+    // Sort by (top of the Filter menu): a way of looking only, kept per binder on this phone.
+    val sortContext = androidx.compose.ui.platform.LocalContext.current
+    val sortPrefs = remember(sortContext) { SortPrefs(sortContext) }
+    var sort by remember(landingBinderId) { mutableStateOf(landingBinderId?.let { sortPrefs.get(it) } ?: SortLogic.Sort()) }
+    fun changeSort(s: SortLogic.Sort) {
+        sort = s
+        landingBinderId?.let { sortPrefs.set(it, s) }
+    }
     // Page pattern (the paintbrush): the Poké Balls on this binder's pages. The editor sits
     // under the page (folded) or pushes in from the right (unfolded), and the page changes live.
     // Kept per binder, on this phone only.
@@ -492,17 +500,27 @@ fun PageScreen(
             val list = if (id == pageId) shownPockets else spreadPockets[id] ?: pageCards[id].orEmpty()
             list.mapNotNull { p ->
                 if (p.cardId != null) {
-                    FilterLogic.Item(id, p.position, p.cardId, p.cardName.orEmpty(), p.rarity.orEmpty(), p.setName.orEmpty(), owned = true, thumb = p.imageUrl?.let { "$it/low.webp" })
+                    FilterLogic.Item(
+                        id, p.position, p.cardId, p.cardName.orEmpty(), p.rarity.orEmpty(), p.setName.orEmpty(), owned = true,
+                        thumb = p.imageUrl?.let { "$it/low.webp" },
+                        number = p.cardNumber?.let { n -> runCatching { java.net.URLDecoder.decode(n, "UTF-8") }.getOrDefault(n) }.orEmpty(),
+                        addedAt = p.addedAt, seriesOrder = p.seriesOrder ?: 0, types = p.types.orEmpty(), category = p.category.orEmpty(),
+                    )
                 } else {
-                    ghosts[id]?.get(p.position)?.let { g -> FilterLogic.Item(id, p.position, g.id, g.name, g.rarity, g.setName, owned = false, thumb = g.thumbnailUrl) }
+                    ghosts[id]?.get(p.position)?.let { g ->
+                        FilterLogic.Item(
+                            id, p.position, g.id, g.name, g.rarity, g.setName, owned = false, thumb = g.thumbnailUrl,
+                            number = g.number, seriesOrder = g.seriesOrder, types = g.types, category = g.category,
+                        )
+                    }
                 }
             }
         }
     }
     var filterRates by remember { mutableStateOf<com.hybrid87sg.bindertracker.prices.SgdRates?>(null) }
     // Artist, type, kind and price come from TCGdex: looked up once, then kept on the phone (see CardFacts).
-    LaunchedEffect(filterOpen || filter.active, filterItems.size) {
-        if (!filterOpen && !filter.active) return@LaunchedEffect
+    LaunchedEffect(filterOpen || filter.active || sort.active, filterItems.size) {
+        if (!filterOpen && !filter.active && !sort.active) return@LaunchedEffect
         CardFacts.load(filterContext)
         if (filterRates == null) filterRates = runCatching { com.hybrid87sg.bindertracker.prices.ExchangeRates(filterContext).get() }.getOrNull()
         CardFacts.fetch(filterContext, filterItems.map { it.cardId })
@@ -516,7 +534,9 @@ fun PageScreen(
     // Null = no filter (or Edit is on); otherwise whether this pocket's card matches.
     fun filterMark(page: String, position: Int): Boolean? =
         if (!filter.active || editing) null else filterHits[page to position] == true
-    val showResults = filter.active && filterTogether && !editing
+    // Cards packed onto their own pages: the filter's matches (Together), and/or every card in the
+    // chosen sort order. Either way nothing in the binder moves.
+    val showResults = (filter.active && filterTogether || sort.active) && !editing
 
     // Swaps two pockets on this page, with both cards sliding to their new places.
     // [draggedFrom] is where the dragged card was let go, if it was dragged.
@@ -576,7 +596,7 @@ fun PageScreen(
 
     // How these pockets are now, so Undo can put them back.
     fun snapshot(refs: List<PocketRef>): List<com.hybrid87sg.bindertracker.data.Pocket> = refs.mapNotNull { r ->
-        pocketFor(r)?.let { com.hybrid87sg.bindertracker.data.Pocket(r.first, r.second, cardId = it.cardId, isEmpty = it.isEmpty) }
+        pocketFor(r)?.let { com.hybrid87sg.bindertracker.data.Pocket(r.first, r.second, cardId = it.cardId, isEmpty = it.isEmpty, addedAt = it.addedAt) }
     }
 
     // Goes back to before history step [index]: that step and every newer one are undone.
@@ -976,13 +996,15 @@ fun PageScreen(
                 }
             }
         }
-        // With a filter on: how many cards it found (what's ticked only shows in the Filter menu).
-        if (filter.active && !editing) {
-            val found = filterHits.count { it.value }
+        // With a filter or sort on: how many cards it found (what's ticked only shows in the Filter menu).
+        if ((filter.active || sort.active) && !editing) {
+            val found = if (filter.active) filterHits.count { it.value } else filterItems.count { it.owned }
+            val sortText = if (sort.active) "↕ ${sort.by.label} · ${if (sort.reverse) sort.by.down else sort.by.up} · " else ""
             Text(
-                "$found card${if (found == 1) "" else "s"} found · binder not changed",
+                "$sortText$found card${if (found == 1) "" else "s"}${if (filter.active) " found" else ""} · binder not changed",
                 style = MaterialTheme.typography.bodyMedium,
                 color = AppColors.Muted,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
             )
         }
@@ -990,15 +1012,23 @@ fun PageScreen(
         Spacer(Modifier.height(4.dp))
 
         if (showResults) {
-            // The matching cards gathered together onto results pages (nothing in the binder moves).
-            val matched = filterItems.filter { filterHits[it.pageId to it.position] == true }
+            // The matching cards gathered together onto results pages (nothing in the binder moves),
+            // in the chosen sort order. Sorting alone shows every card in the binder (not the grey missing ones).
+            val matched = if (filter.active) filterItems.filter { filterHits[it.pageId to it.position] == true } else filterItems.filter { it.owned }
+            val datesSince = remember(sortPrefs) { sortPrefs.datesSince }
             FilterResults(
-                items = matched,
+                items = SortLogic.sorted(matched, sort, CardFacts.known),
+                sortLabel = if (sort.active) ({ item -> SortLogic.label(item, sort.by, CardFacts.known[item.cardId], datesSince) }) else null,
+                sorted = sort.active,
                 columns = columns.coerceAtLeast(1),
                 rows = rows.coerceAtLeast(1),
                 pageNumberOf = { id -> pageIds.indexOf(id) + 1 },
                 onOpen = { item -> onViewCard(item.pageId, item.position) },
-                onShowInBinder = { item -> filterTogether = false; if (item.pageId != pageId) goToPage(item.pageId) },
+                onShowInBinder = { item ->
+                    // Show the card in its real pocket: leave the sorted / gathered pages.
+                    if (sort.active) changeSort(SortLogic.Sort()) else filterTogether = false
+                    if (item.pageId != pageId) goToPage(item.pageId)
+                },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 // Keep the corner free for the floating Filter button.
                 trailing = { Spacer(Modifier.size(FilterFabSize)) },
@@ -1249,6 +1279,7 @@ fun PageScreen(
         visible = !editing && !patternOpen,
         count = filter.count,
         open = filterOpen,
+        sorted = sort.active,
     ) { filterOpen = !filterOpen }
 
     // The Filter menu, rising from the Filter button at the bottom right.
@@ -1259,6 +1290,8 @@ fun PageScreen(
         onClose = { filterOpen = false },
         together = filterTogether,
         onTogether = { filterTogether = it },
+        sort = sort,
+        onSort = { changeSort(it) },
         masterSet = masterSet,
         onMasterSet = { on ->
             onMasterSet(on)
