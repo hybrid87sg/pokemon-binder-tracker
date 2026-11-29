@@ -1,5 +1,7 @@
 package com.hybrid87sg.bindertracker
 
+import com.hybrid87sg.bindertracker.pokedex.Pokedex
+import com.hybrid87sg.bindertracker.pokedex.PokedexInfo
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -444,6 +446,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Missing cards (the checklist for binders that collect an expansion) ----
 
     private val checklistDao = db.checklistDao()
+
+    /** Pokédex facts for the card screen (saved on the phone after the first look). */
+    suspend fun pokedex(dexId: Int): Result<PokedexInfo> = runCatching { Pokedex.get(getApplication(), dexId) }
+
+    /** The names of the cards in your binders, for the ✓ on the evolution line. */
+    suspend fun ownedCardNames(): Set<String> = runCatching { checklistDao.ownedCardNames().toSet() }.getOrDefault(emptySet())
 
     // ---- Offline artwork (card pictures saved on the phone, see OfflineArt) ----
 

@@ -48,6 +48,15 @@ interface ChecklistDao {
     )
     suspend fun cardPlaces(): List<CardPlace>
 
+    /** The names of every card in any binder on this phone (for the ✓ on the card screen's evolution line). */
+    @Query(
+        """
+        SELECT DISTINCT cards.name FROM pockets INNER JOIN cards ON cards.id = pockets.cardId
+        WHERE pockets.cardId IS NOT NULL
+        """,
+    )
+    suspend fun ownedCardNames(): List<String>
+
     /** Every card in these expansions (from the card index on the phone). */
     @Query("SELECT * FROM cards WHERE setId IN (:setIds)")
     suspend fun cardsInSets(setIds: List<String>): List<Card>

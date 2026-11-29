@@ -550,6 +550,8 @@ private fun App(
                     missingStatus = { card -> checklist?.let { d -> missingStatus(d, entries, card) } },
                     onPutIn = { card, spot -> vm.setPocketCard(spot.pageId, spot.position, card.id) },
                     onScanInto = { spot -> nav.navigate("scancard/${spot.pageId}/${spot.position}") },
+                    loadPokedex = vm::pokedex,
+                    loadOwnedNames = vm::ownedCardNames,
                 )
             }
         }
