@@ -103,6 +103,11 @@ android {
             all {
                 // Screenshot tests save their PNGs into app/build/outputs/roborazzi.
                 it.systemProperty("roborazzi.test.record", "true")
+                // Show why a test failed (expected vs actual) right in the CI log.
+                it.testLogging {
+                    events("failed")
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                }
             }
         }
     }
