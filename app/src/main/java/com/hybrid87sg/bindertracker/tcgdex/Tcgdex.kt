@@ -165,6 +165,8 @@ object Tcgdex {
             moves = parseMoves(c),
             category = c.optString("category").ifEmpty { null },
             types = c.optJSONArray("types")?.let { t -> (0 until t.length()).mapNotNull { t.optString(it).ifEmpty { null } } }.orEmpty(),
+            dexIds = c.optJSONArray("dexId")?.let { d -> (0 until d.length()).map { d.optInt(it) }.filter { it > 0 } }.orEmpty(),
+            description = c.optString("description").trim().ifEmpty { null },
         )
     }
 
@@ -216,6 +218,11 @@ data class CardDetails(
     val category: String? = null,
     // Its energy types, e.g. ["Fire"]. Trainers have none.
     val types: List<String> = emptyList(),
+    // The National Pokédex numbers of the Pokémon on the card, e.g. [25] for
+    // Pikachu (two for tag team cards). Trainers and Energy have none.
+    val dexIds: List<Int> = emptyList(),
+    // The Pokédex line printed on the card, if TCGdex has it.
+    val description: String? = null,
 )
 
 /**

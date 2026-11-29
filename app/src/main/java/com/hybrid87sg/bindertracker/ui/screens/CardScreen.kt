@@ -88,6 +88,7 @@ import com.hybrid87sg.bindertracker.data.ChecklistData
 import com.hybrid87sg.bindertracker.prices.SgdRates
 import java.util.Locale
 import com.hybrid87sg.bindertracker.tcgdex.CardDetails
+import com.hybrid87sg.bindertracker.pokedex.PokedexInfo
 import com.hybrid87sg.bindertracker.tcgdex.MarketPrice
 import com.hybrid87sg.bindertracker.ui.components.BackButton
 import com.hybrid87sg.bindertracker.ui.components.CardImage
@@ -160,6 +161,9 @@ fun CardRoute(
     missingStatus: (Card) -> MissingStatus? = { null },
     onPutIn: (Card, Checklist.Spot) -> Unit = { _, _ -> },
     onScanInto: (Checklist.Spot) -> Unit = {},
+    // Pokédex facts for a National Pokédex number, and the names of the cards in your binders.
+    loadPokedex: suspend (Int) -> Result<PokedexInfo> = { Result.failure(IllegalStateException()) },
+    loadOwnedNames: suspend () -> Set<String> = { emptySet() },
 ) {
     val items = browse.items
     var index by rememberSaveable { mutableIntStateOf(browse.start.coerceIn(0, (items.size - 1).coerceAtLeast(0))) }
@@ -179,6 +183,19 @@ fun CardRoute(
         failed = false
         if (item.cardId !in details) {
             loadDetails(item.cardId).onSuccess { details[item.cardId] = it }.onFailure { failed = true }
+        }
+    }
+    // Pokédex facts, by Pokédex number (kept while you swipe).
+    val dex = remember { mutableStateMapOf<Int, PokedexInfo>() }
+    val dexFailed = remember { mutableStateMapOf<Int, Boolean>() }
+    var dexAttempt by remember { mutableIntStateOf(0) }
+    var ownedNames by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(Unit) { ownedNames = loadOwnedNames() }
+    val dexIds = details[item.cardId]?.dexIds.orEmpty().distinct().take(3)
+    LaunchedEffect(dexIds, dexAttempt) {
+        dexIds.filter { it !in dex }.forEach { id ->
+            dexFailed.remove(id)
+            loadPokedex(id).onSuccess { dex[id] = it }.onFailure { dexFailed[id] = true }
         }
     }
     var rates by remember { mutableStateOf<SgdRates?>(null) }
@@ -203,6 +220,9 @@ fun CardRoute(
         missing = missingStatus(card),
         onPutIn = { spot -> onPutIn(card, spot) },
         onScanInto = onScanInto,
+        dexSlots = dexIds.map { DexSlot(it, dex[it], dexFailed[it] == true) },
+        onDexRetry = { dexAttempt++ },
+        ownedNames = ownedNames,
     )
 }
 
@@ -250,8 +270,14 @@ fun CardScreen(
     missing: MissingStatus? = null,
     onPutIn: (Checklist.Spot) -> Unit = {},
     onScanInto: (Checklist.Spot) -> Unit = {},
+    // The Pokémon on the card (none for Trainers and Energy).
+    dexSlots: List<DexSlot> = emptyList(),
+    onDexRetry: () -> Unit = {},
+    ownedNames: Set<String> = emptySet(),
 ) {
     var fullScreen by remember { mutableStateOf(false) }
+    // Folded, the Pokédex box is one line until you tap it (and stays open as you swipe).
+    var dexOpen by rememberSaveable { mutableStateOf(false) }
     val config = LocalConfiguration.current
     // Unfolded (the Find N3's inner screen, or a tablet): card on the left, details on the right.
     // Same test as the two-page binder in PageScreen.
@@ -347,7 +373,19 @@ fun CardScreen(
         }
     }
     val info = @Composable {
-        CardInfo(card, details, failed, onRetry, rates, ratesLoaded, missing, onPutIn, onScanInto, slideIn)
+        CardInfo(card, details, failed, onRetry, rates, ratesLoaded, missing, onPutIn, onScanInto, slideIn) {
+            dexSlots.forEach { slot ->
+                PokedexBox(
+                    slot = slot,
+                    cardText = details?.description?.takeIf { dexSlots.size == 1 },
+                    alwaysOpen = open,
+                    open = dexOpen,
+                    onToggle = { dexOpen = !dexOpen },
+                    ownedNames = ownedNames,
+                    onRetry = onDexRetry,
+                )
+            }
+        }
     }
 
     Column(Modifier.fillMaxSize().appBackground().statusBarsPadding().then(swipe)) {
@@ -438,6 +476,8 @@ private fun CardInfo(
     onPutIn: (Checklist.Spot) -> Unit,
     onScanInto: (Checklist.Spot) -> Unit,
     slideIn: Modifier,
+    // The Pokédex box(es), between the name and the prices.
+    pokedex: @Composable () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(slideIn, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -452,6 +492,7 @@ private fun CardInfo(
             }
         }
         missing?.let { MissingBox(it, onPutIn, onScanInto) }
+        pokedex()
 
 
         Text("Market price", style = MaterialTheme.typography.titleLarge)
