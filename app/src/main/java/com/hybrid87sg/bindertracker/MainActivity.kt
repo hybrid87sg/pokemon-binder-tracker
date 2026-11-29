@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
@@ -88,7 +89,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.hybrid87sg.bindertracker.permissions.Permissions
-import com.hybrid87sg.bindertracker.ui.components.UpdateDialog
+import com.hybrid87sg.bindertracker.ui.components.DownloadStrip
+import com.hybrid87sg.bindertracker.update.BackgroundDownloads
+import com.hybrid87sg.bindertracker.update.Notices
 import com.hybrid87sg.bindertracker.ui.screens.PermissionsGate
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -119,9 +122,17 @@ class MainActivity : ComponentActivity() {
     // ("bindertracker://join/7Q4KM2PX"), waiting to open the Join screen.
     private var joinCode by mutableStateOf<String?>(null)
 
+    // Opened from the "Update ready to install" notification: install once the app is showing.
+    private var installRequested by mutableStateOf(false)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readJoinLink(intent)
+        readInstallTap(intent)
+    }
+
+    private fun readInstallTap(intent: Intent?) {
+        if (intent?.action == Notices.ACTION_INSTALL) installRequested = true
     }
 
     private fun readJoinLink(intent: Intent?) {
@@ -133,7 +144,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) readJoinLink(intent)
+        if (savedInstanceState == null) { readJoinLink(intent); readInstallTap(intent) }
+        // App updates and the card list download in the background (WorkManager).
+        BackgroundDownloads.schedule(this)
         // Light or dark: read the saved choice and pick the colours before
         // anything is drawn, so the first frame already has the right ones.
         ThemeSetting.load(this)
@@ -147,7 +160,10 @@ class MainActivity : ComponentActivity() {
             // When the mode changes, flip the clock and battery icons too.
             LaunchedEffect(dark) { drawBehindSystemBars(dark) }
             BinderTrackerTheme(dark = dark) {
-                App(activity = this, joinCode = joinCode, onJoinCodeUsed = { joinCode = null })
+                App(
+                    activity = this, joinCode = joinCode, onJoinCodeUsed = { joinCode = null },
+                    installRequested = installRequested, onInstallHandled = { installRequested = false },
+                )
             }
         }
     }
@@ -169,15 +185,14 @@ private fun App(
     activity: ComponentActivity,
     joinCode: String? = null,
     onJoinCodeUsed: () -> Unit = {},
+    installRequested: Boolean = false,
+    onInstallHandled: () -> Unit = {},
     vm: AppViewModel = viewModel(),
 ) {
     val user by vm.user.collectAsStateWithLifecycle()
     val signInError by vm.signInError.collectAsStateWithLifecycle()
     val signingIn by vm.signingIn.collectAsStateWithLifecycle()
 
-    val update by vm.update.collectAsStateWithLifecycle()
-    val updateProgress by vm.updateProgress.collectAsStateWithLifecycle()
-    val updateError by vm.updateError.collectAsStateWithLifecycle()
 
     // Step 1: permissions. Checked again every time the app comes to the
     // front, e.g. after the person comes back from the Settings app.
@@ -198,16 +213,24 @@ private fun App(
         return
     }
 
-    // Step 2: if a newer version exists, offer it on top of whatever screen is showing.
-    update?.let { info ->
-        UpdateDialog(
-            update = info,
-            currentVersion = vm.currentVersion,
-            progress = updateProgress,
-            error = updateError,
-            onUpdate = vm::installUpdate,
-            onLater = vm::postponeUpdate,
-        )
+    // Step 2: updates download in the background now (a small strip shows
+    // progress above the tabs). Tapping "Install" on the notification lands here.
+    LaunchedEffect(installRequested) {
+        if (installRequested) {
+            onInstallHandled()
+            vm.installUpdate()
+        }
+    }
+    // Android 13+ asks once whether the app may show notifications ("Update ready to install").
+    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    LaunchedEffect(Unit) {
+        val prefs = activity.getSharedPreferences("updates", android.content.Context.MODE_PRIVATE)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !Notices.allowed(activity) && !prefs.getBoolean("asked_notifications", false)) {
+            prefs.edit().putBoolean("asked_notifications", true).apply()
+            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     // Step 3: not signed in? Show only the sign-in screen.
@@ -789,6 +812,7 @@ private fun App(
 
         composable("account") {
             val updateMessage by vm.updateCheckMessage.collectAsStateWithLifecycle()
+            val updates by vm.updateState.collectAsStateWithLifecycle()
             val backupMessage by vm.backupMessage.collectAsStateWithLifecycle()
             val backupBusy by vm.backupBusy.collectAsStateWithLifecycle()
             val binders by vm.binders.collectAsStateWithLifecycle()
@@ -820,6 +844,10 @@ private fun App(
                 onArtOnMobileData = vm::setArtOnMobileData,
                 onDownloadArtAgain = vm::downloadArtAgain,
                 onOpenCardBack = { nav.navigate("card-back") },
+                updates = updates,
+                onInstallUpdate = vm::installUpdate,
+                onAutoUpdate = vm::setAutoUpdate,
+                onUpdatesOnMobileData = vm::setUpdatesOnMobileData,
             )
         }
         // Me > Card back: the back of every face-down card, set for this phone.
@@ -854,6 +882,27 @@ private fun App(
         if (tab != null) lastTab[0] = tab
         // (The box above has used up the navigation bar's space, so pass it in.)
         MainTabBar(lastTab[0], missingTotal, goTab, bottomInset = navBarBottom)
+    }
+    // App update / card list progress, just above the tab bar on the main screens.
+    val strip by vm.downloadStrip.collectAsStateWithLifecycle()
+    androidx.compose.animation.AnimatedVisibility(
+        visible = tab != null && strip != null,
+        enter = androidx.compose.animation.slideInVertically(tween(260, easing = Motion.Ease)) { it / 2 } + fadeIn(tween(200)),
+        exit = fadeOut(tween(150)),
+        modifier = Modifier.align(Alignment.BottomCenter)
+            .padding(start = 16.dp, end = 16.dp, bottom = if (wide) navBarBottom + 16.dp else barClearance + 4.dp),
+    ) {
+        // Keep showing the last message while it fades away.
+        val last = remember { arrayOfNulls<com.hybrid87sg.bindertracker.ui.components.DownloadStripState>(1) }
+        strip?.let { last[0] = it }
+        last[0]?.let { shown ->
+            DownloadStrip(
+                state = shown,
+                onInstall = vm::installUpdate,
+                onDownloadNow = vm::installUpdate,
+                onHide = { vm.hideDownloadStrip(shown) },
+            )
+        }
     }
     }
     }

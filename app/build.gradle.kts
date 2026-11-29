@@ -125,6 +125,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
+    // Background downloads (app updates and the card list) that carry on when the app is closed.
+    implementation(libs.androidx.work.runtime.ktx)
 
     // Jetpack Compose: the toolkit that draws the screens.
     implementation(platform(libs.compose.bom))

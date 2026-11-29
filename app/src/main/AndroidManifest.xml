@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Install apps: lets the app install its own updates. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Notifications (Android 13+ asks once): "Update ready to install" and download progress. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- The app works on phones without a camera too (scan just won't be offered). -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />

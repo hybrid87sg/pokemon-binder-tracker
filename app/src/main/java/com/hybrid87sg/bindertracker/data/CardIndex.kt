@@ -25,10 +25,16 @@ class CardIndex(context: Context, private val dao: CardDao) {
             // Downloaded in an older format: get it again so the filters work.
             prefs.getInt(KEY_FORMAT, 1) < FORMAT
 
-    /** Downloads the latest list and replaces the old one. */
-    suspend fun refresh() {
-        val cards = Tcgdex.downloadCardIndex()
+    /**
+     * Downloads the latest list and replaces the old one. The old list keeps
+     * working until the new one is complete, then is swapped in one go.
+     * [onProgress] gets 0.0 to 1.0.
+     */
+    suspend fun refresh(onProgress: (Float) -> Unit = {}) {
+        val cards = Tcgdex.downloadCardIndex(onProgress)
+        onProgress(0.92f)
         dao.replaceAll(cards)
+        onProgress(1f)
         prefs.edit { putLong(KEY_UPDATED, System.currentTimeMillis()); putInt(KEY_FORMAT, FORMAT) }
     }
 
