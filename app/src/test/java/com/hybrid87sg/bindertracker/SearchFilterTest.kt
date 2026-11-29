@@ -83,8 +83,8 @@ class SearchFilterTest {
     @Test
     fun holoSecretRarityTypeAndExpansion() = runTest {
         assertEquals(setOf("sv02-250", "sv03.5-6", "sv03.5-170", "swsh7-215"), ids("", SearchFilter().toggle(Quick.Holo)).toSet())
-        // 170/165, 215/203 and TG05 are secret rares.
-        assertEquals(setOf("sv03.5-170", "swsh7-215", "swsh7-TG05"), ids("", SearchFilter().toggle(Quick.Secret)).toSet())
+        // 250/193, 170/165, 215/203 and TG05 are secret rares.
+        assertEquals(setOf("sv02-250", "sv03.5-170", "swsh7-215", "swsh7-TG05"), ids("", SearchFilter().toggle(Quick.Secret)).toSet())
         // Inside one list any tick counts; a dual type is found under each of its types.
         assertEquals(setOf("sv03.5-170", "swsh7-TG05"), ids("", SearchFilter().toggle(Section.Type, "Water")).toSet())
         assertEquals(setOf("sv03.5-6", "swsh7-TG05"), ids("", SearchFilter().toggle(Section.Type, "Fire").toggle(Section.Type, "Psychic")).toSet())
