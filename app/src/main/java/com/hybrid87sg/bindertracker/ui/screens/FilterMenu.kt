@@ -371,7 +371,7 @@ internal fun BoxScope.FilterMenu(
 }
 
 @Composable
-private fun SmallLabel(text: String) {
+internal fun SmallLabel(text: String) {
     Text(
         text.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp,
         color = AppColors.Muted, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
@@ -379,7 +379,7 @@ private fun SmallLabel(text: String) {
 }
 
 @Composable
-private fun SearchBox(value: String, hint: String, onChange: (String) -> Unit) {
+internal fun SearchBox(value: String, hint: String, onChange: (String) -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Box(
         Modifier.fillMaxWidth().padding(bottom = 4.dp).clip(shape).background(AppColors.Surface2)
@@ -398,7 +398,7 @@ private fun SearchBox(value: String, hint: String, onChange: (String) -> Unit) {
 /** The energy symbols as round buttons; types no card here has are faded. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TypePicker(have: Set<String>, picked: Set<String>, onToggle: (String) -> Unit) {
+internal fun TypePicker(have: Set<String>, picked: Set<String>, onToggle: (String) -> Unit) {
     val neon = BatchNeon
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 6) {
         FilterLogic.Types.forEach { (name, argb, letter) ->

@@ -13,6 +13,9 @@ import com.hybrid87sg.bindertracker.data.BinderMissing
 import com.hybrid87sg.bindertracker.backup.BackupFile
 import com.hybrid87sg.bindertracker.backup.BinderBackup
 import com.hybrid87sg.bindertracker.data.AppDatabase
+import com.hybrid87sg.bindertracker.data.SearchFilter
+import com.hybrid87sg.bindertracker.data.SearchFilterCounts
+import com.hybrid87sg.bindertracker.ui.components.isShinyRarity
 import com.hybrid87sg.bindertracker.data.Binder
 import com.hybrid87sg.bindertracker.data.BinderResize
 import com.hybrid87sg.bindertracker.data.BinderSize
@@ -430,6 +433,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val places = runCatching { checklistDao.cardPlaces() }.getOrDefault(emptyList())
         return OwnedFirst.arrange(found, places)
     }
+
+    /** The Search tab with its Filter (the box can be empty while a filter is on). Yours first, as above. */
+    suspend fun searchFiltered(query: String, filter: SearchFilter): CardSearch {
+        val found = cardIndex.filtered(query, filter, ::isShinyRarity, limit = 2000)
+        val places = runCatching { checklistDao.cardPlaces() }.getOrDefault(emptyList())
+        return OwnedFirst.arrange(found, places)
+    }
+
+    /** The numbers in the Search Filter menu. */
+    suspend fun searchFilterCounts(query: String, filter: SearchFilter): SearchFilterCounts =
+        cardIndex.filterCounts(query, filter, ::isShinyRarity)
 
     suspend fun expansionList(): List<ExpansionOption> = cardIndex.expansions()
 

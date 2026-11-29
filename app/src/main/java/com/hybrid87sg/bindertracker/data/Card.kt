@@ -32,6 +32,11 @@ data class Card(
     // How many cards the set officially has: the 165 in "025/165". Cards
     // numbered past it are secret rares. 0 = unknown.
     @ColumnInfo(defaultValue = "0") val setOfficial: Int = 0,
+    // Energy types, comma-separated: "Fire", or "Water,Psychic" for a dual type. Empty for
+    // Trainers, Energy and lists downloaded before types were added.
+    @ColumnInfo(defaultValue = "") val types: String = "",
+    // "Pokemon", "Trainer" or "Energy" (TCGdex's words). Empty if unknown.
+    @ColumnInfo(defaultValue = "") val category: String = "",
 ) {
     /** Small picture for lists. */
     val thumbnailUrl: String? get() = imageUrl?.let { "$it/low.webp" }

@@ -1,6 +1,8 @@
 package com.hybrid87sg.bindertracker.ui.screens
 
 import com.hybrid87sg.bindertracker.ui.theme.appBackground
+import com.hybrid87sg.bindertracker.data.SearchFilter
+import com.hybrid87sg.bindertracker.data.SearchFilterCounts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,7 +99,15 @@ fun SearchRoute(
     onResults: (List<Card>) -> Unit = {},
     // False on the Search tab: no Back button, and the keyboard waits until you tap the box.
     showBack: Boolean = true,
+    // The Search tab's floating Filter button. When set, it replaces the Expansion pill,
+    // and a filter alone (nothing typed) lists every matching card.
+    filterSearch: (suspend (String, SearchFilter) -> CardSearch)? = null,
+    filterCounts: suspend (String, SearchFilter) -> SearchFilterCounts = { _, _ -> SearchFilterCounts() },
 ) {
+    val useFilter = filterSearch != null
+    var filter by rememberSaveable(stateSaver = SearchFilterSaver) { mutableStateOf(SearchFilter()) }
+    var filterOpen by rememberSaveable { mutableStateOf(false) }
+    var counts by remember { mutableStateOf(SearchFilterCounts()) }
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     // The filter: one whole series, or one expansion, or neither ("" = all cards).
     var seriesId by rememberSaveable { mutableStateOf("") }
@@ -118,15 +128,21 @@ fun SearchRoute(
     var searching by remember { mutableStateOf(false) }
 
     // Search shortly after typing stops, so we don't search on every letter.
-    LaunchedEffect(query, seriesId, setId, status.count) {
-        if (query.isBlank()) {
+    LaunchedEffect(query, seriesId, setId, filter, status.count) {
+        if (query.isBlank() && !(useFilter && filter.active)) {
             results = CardSearch(emptyList())
             return@LaunchedEffect
         }
         delay(200)
         searching = true
-        results = search(query, seriesId, setId)
+        results = if (filterSearch != null) filterSearch(query, filter) else search(query, seriesId, setId)
         searching = false
+    }
+    // The numbers in the Filter menu (and how many cards match in all).
+    LaunchedEffect(query, filter, filterOpen, status.count) {
+        if (!useFilter || !(filter.active || filterOpen)) return@LaunchedEffect
+        delay(150)
+        counts = filterCounts(query, filter)
     }
 
     SearchScreen(
@@ -150,8 +166,24 @@ fun SearchRoute(
             ?.let { "Set from your last ${it.cardsInARow} cards. Tap ✕ to search every expansion." },
         showBack = showBack,
         autoFocus = showBack,
+        searchFilter = if (useFilter) SearchFilterState(filter, { filter = it }, filterOpen, { filterOpen = it }, counts) else null,
     )
 }
+
+/** Keeps what the Search Filter has ticked when the phone unfolds (the screen is rebuilt then). */
+private val SearchFilterSaver = androidx.compose.runtime.saveable.listSaver<SearchFilter, String>(
+    save = { it.save() },
+    restore = { SearchFilter.restore(it) },
+)
+
+/** Everything the Search screen needs to show the floating Filter button and its menu. */
+class SearchFilterState(
+    val filter: SearchFilter,
+    val onChange: (SearchFilter) -> Unit,
+    val open: Boolean,
+    val onOpen: (Boolean) -> Unit,
+    val counts: SearchFilterCounts,
+)
 
 @Composable
 fun SearchScreen(
@@ -179,12 +211,18 @@ fun SearchScreen(
     // True when more cards matched than are shown.
     moreOthers: Boolean = false,
     showBack: Boolean = true,
+    // The Search tab's Filter button and menu (null = the Expansion pill instead).
+    searchFilter: SearchFilterState? = null,
 ) {
     val filtered = selectedSeries.isNotEmpty() || selectedSet.isNotEmpty()
+    // Filtering with nothing typed lists every matching card.
+    val browsing = searchFilter != null && searchFilter.filter.active
+    val filterCount = searchFilter?.filter?.count ?: 0
     val focus = remember { FocusRequester() }
     if (autoFocus) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     val barShown = com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current > 0.dp
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().appBackground().statusBarsPadding().imePadding()) {
         if (showBack) Box(Modifier.padding(start = 12.dp, top = 12.dp)) { BackButton(backLabel, onBack) }
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = if (showBack) 8.dp else 28.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -212,7 +250,7 @@ fun SearchScreen(
                 } else null,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
-            if (expansions.isNotEmpty()) {
+            if (expansions.isNotEmpty() && searchFilter == null) {
                 ExpansionFilter(expansions, selectedSeries, selectedSet, onFilterChange)
                 if (filterNote != null) Text(filterNote, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
             }
@@ -220,16 +258,30 @@ fun SearchScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current),
+            // With the Filter button, leave room so it doesn't cover the last card.
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (searchFilter != null) 72.dp else 0.dp)),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             when {
                 status.count == 0 -> item { IndexEmptyState(status, onRefreshIndex) }
-                query.isBlank() -> item {
+                query.isBlank() && searchFilter != null && !browsing -> item {
+                    Text(
+                        "Type part of a card name, or the number printed at the bottom of the card.\n\nOr tap the Filter button to browse, like every Special illustration rare you don't have yet.",
+                        style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted)
+                }
+                query.isBlank() && !browsing -> item {
                     Text(
                         if (!filtered) "Type part of a card name, or the number printed at the bottom of the card."
                         else "Type part of a card name, or the number printed at the bottom of the card. Only cards from ${filterName(expansions, selectedSeries, selectedSet)} are shown.",
                         style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted)
+                }
+                !searching && results.isEmpty() && browsing -> item {
+                    Text(
+                        if (query.isBlank()) "No card matches your $filterCount filter${if (filterCount == 1) "" else "s"}. Try removing one."
+                        else "No card matches \"${query.trim()}\" with your $filterCount filter${if (filterCount == 1) "" else "s"}. Try removing one, or fewer letters.",
+                        style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
                 !searching && results.isEmpty() -> item {
                     Box(
@@ -248,9 +300,15 @@ fun SearchScreen(
                     val mine = results.filter { it.id in places }
                     val others = results.filter { it.id !in places }
                     item {
+                        val total = searchFilter?.counts?.total?.takeIf { browsing && it > 0 }
                         Text(
-                            if (moreOthers || (mine.isEmpty() && results.size >= 100)) "Showing the first 100 matches. Add more letters or the card number to narrow it down."
-                            else "${results.size} ${if (results.size == 1) "card matches" else "cards match"}",
+                            when {
+                                total != null && (moreOthers || (mine.isEmpty() && results.size >= 100)) ->
+                                    "%,d cards match · showing the first %,d. Add filters or type a name to narrow it down.".format(total, results.size)
+                                moreOthers || (mine.isEmpty() && results.size >= 100) -> "Showing the first 100 matches. Add more letters or the card number to narrow it down."
+                                browsing -> "${results.size} ${if (results.size == 1) "card matches" else "cards match"} · $filterCount filter${if (filterCount == 1) "" else "s"} on"
+                                else -> "${results.size} ${if (results.size == 1) "card matches" else "cards match"}"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = AppColors.Muted,
                         )
@@ -268,6 +326,20 @@ fun SearchScreen(
 
         // With the floating tab bar, the footer goes at the end of the list instead (so the bar doesn't cover it).
         if (status.count > 0 && !barShown) IndexFooter(status, onRefreshIndex)
+    }
+    if (searchFilter != null && status.count > 0) {
+        // Back closes the menu first.
+        androidx.activity.compose.BackHandler(enabled = searchFilter.open) { searchFilter.onOpen(false) }
+        SearchFilterMenu(
+            visible = searchFilter.open,
+            filter = searchFilter.filter,
+            onChange = searchFilter.onChange,
+            onClose = { searchFilter.onOpen(false) },
+            counts = searchFilter.counts,
+            expansions = expansions,
+        )
+        SearchFilterFab(filterCount, searchFilter.open) { searchFilter.onOpen(!searchFilter.open) }
+    }
     }
 }
 

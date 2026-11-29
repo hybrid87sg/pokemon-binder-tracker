@@ -50,7 +50,7 @@ class DatabaseMigrationTest {
 
         // 2. Open it with the current app code (version 2). Room upgrades it here.
         val db = Room.databaseBuilder(context, AppDatabase::class.java, file.absolutePath)
-            .addMigrations(AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
+            .addMigrations(*AppDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
 
@@ -90,9 +90,9 @@ class DatabaseMigrationTest {
             db.version = 3
         }
 
-        // Room checks every table against version 5 while opening; a mismatch would throw here.
+        // Room checks every table against today's version while opening; a mismatch would throw here.
         val db = Room.databaseBuilder(context, AppDatabase::class.java, file.absolutePath)
-            .addMigrations(AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
+            .addMigrations(*AppDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
 

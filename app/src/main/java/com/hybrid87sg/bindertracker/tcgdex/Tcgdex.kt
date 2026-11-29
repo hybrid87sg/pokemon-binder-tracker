@@ -37,10 +37,33 @@ object Tcgdex {
                 .getOrDefault(emptyList())
                 .forEach { id -> rarityOf[id] = rarity }
         }
+        // Energy types work the same way: about 11 lists, one per type (for the Search filter).
+        val typesOf = mutableMapOf<String, MutableList<String>>()
+        runCatching { parseRarityNames(get("$BASE/types")) }.getOrDefault(emptyList()).forEach { type ->
+            runCatching { parseRarityCards(get("$BASE/types/${encodePath(type)}")) }
+                .getOrDefault(emptyList())
+                .forEach { id -> typesOf.getOrPut(id) { mutableListOf() } += type }
+        }
+        // Trainer and Energy cards (2 lists). Every other card with a type is a Pokémon.
+        val kindOf = mutableMapOf<String, String>()
+        listOf("Trainer", "Energy").forEach { kind ->
+            runCatching { parseRarityCards(get("$BASE/categories/$kind")) }
+                .getOrDefault(emptyList())
+                .forEach { id -> kindOf[id] = kind }
+        }
         parseCardList(get("$BASE/cards"), sets, seriesOfSet).map { card ->
-            card.copy(rarity = rarityOf[card.id].orEmpty(), setOfficial = official[card.setId] ?: 0)
+            val types = typesOf[card.id].orEmpty()
+            card.copy(
+                rarity = rarityOf[card.id].orEmpty(),
+                setOfficial = official[card.setId] ?: 0,
+                types = types.joinToString(","),
+                category = categoryOf(kindOf[card.id], types),
+            )
         }
     }
+
+    /** "Trainer"/"Energy" from TCGdex's lists; otherwise a card with a type is a Pokémon; else unknown (""). */
+    fun categoryOf(listed: String?, types: List<String>): String = listed ?: if (types.isNotEmpty()) "Pokemon" else ""
 
     /** Spaces as %20 (not "+"), because this goes in the address itself, e.g. "Rare%20Holo". */
     private fun encodePath(text: String): String = URLEncoder.encode(text, "UTF-8").replace("+", "%20")

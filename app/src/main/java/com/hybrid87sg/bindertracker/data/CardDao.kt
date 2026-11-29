@@ -4,7 +4,9 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 /** Questions and changes for the card index. */
@@ -69,6 +71,16 @@ interface CardDao {
     )
     suspend fun expansions(): List<ExpansionOption>
 
+    // The Search tab filter builds its question in code (see SearchSql), so these take it ready-made.
+    @RawQuery
+    suspend fun cardsWhere(query: SupportSQLiteQuery): List<Card>
+
+    @RawQuery
+    suspend fun countsWhere(query: SupportSQLiteQuery): List<ValueCount>
+
+    @Query("SELECT DISTINCT rarity FROM cards WHERE rarity != ''")
+    suspend fun rarities(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(cards: List<Card>)
 
@@ -82,3 +94,6 @@ interface CardDao {
         cards.chunked(500).forEach { insertAll(it) }
     }
 }
+
+/** One row of a "how many cards have each value" question. */
+data class ValueCount(val value: String, val n: Int)
