@@ -127,6 +127,11 @@ fun AccountScreen(
     onDownloadArtAgain: () -> Unit = {},
     // Opens Me > Card back. Null hides the row.
     onOpenCardBack: (() -> Unit)? = null,
+    // App updates: the version GitHub has, whether it's downloaded, and the two switches.
+    updates: com.hybrid87sg.bindertracker.update.UpdateState? = null,
+    onInstallUpdate: () -> Unit = {},
+    onAutoUpdate: (Boolean) -> Unit = {},
+    onUpdatesOnMobileData: (Boolean) -> Unit = {},
 ) {
     // Android's own "Save to" and "Open" screens. The person picks where the
     // file goes (Google Drive, Downloads, ...); we get back a link to it.
@@ -195,14 +200,36 @@ fun AccountScreen(
     }
     val fixes: @Composable () -> Unit = { ResetAnimationsSection() }
     val versionRow: @Composable () -> Unit = {
-        SettingsGroup {
+        SettingsGroup(label = "App updates") {
+            val newer = updates?.available
             SettingsRow(
                 title = "App version $version",
-                subtitle = updateMessage ?: "Check for updates",
+                subtitle = updateMessage ?: when {
+                    newer != null && updates?.ready == true -> "Version ${newer.versionName} is ready · tap to install"
+                    newer != null -> "Version ${newer.versionName} is out · tap to download"
+                    else -> "Check for updates"
+                },
                 icon = R.drawable.ic_info,
-                onClick = onCheckForUpdates,
+                onClick = if (newer != null) onInstallUpdate else onCheckForUpdates,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
+            if (updates != null) {
+                ArtSwitch(
+                    "Download updates automatically",
+                    "Checks every few hours, even when the app is closed. Installing still needs your tap.",
+                    R.drawable.ic_download,
+                    updates.autoDownload,
+                    onAutoUpdate,
+                )
+                ArtSwitch(
+                    "Use mobile data",
+                    if (updates.useMobileData) "On: updates and the card list download on any connection."
+                    else "Off: updates and the card list wait for Wi-Fi.",
+                    R.drawable.ic_wifi,
+                    updates.useMobileData,
+                    onUpdatesOnMobileData,
+                )
+            }
         }
     }
 

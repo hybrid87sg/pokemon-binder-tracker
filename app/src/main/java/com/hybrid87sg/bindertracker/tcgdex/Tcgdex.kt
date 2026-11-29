@@ -17,13 +17,23 @@ import java.net.URLEncoder
 object Tcgdex {
     private const val BASE = "https://api.tcgdex.net/v2/en"
 
-    /** Downloads every English card (about 24,000) with its set and series names. */
-    suspend fun downloadCardIndex(): List<Card> = withContext(Dispatchers.IO) {
+    /**
+     * Downloads every English card (about 24,000) with its set and series names.
+     * [onProgress] gets a rough 0.0 to 0.9 as the pieces arrive (the last
+     * 10% is saving them on the phone, done by the caller).
+     */
+    suspend fun downloadCardIndex(onProgress: (Float) -> Unit = {}): List<Card> = withContext(Dispatchers.IO) {
+        // Each part of the download moves the bar along its own stretch.
+        fun step(from: Float, to: Float, done: Int, total: Int) =
+            onProgress(from + (to - from) * done / total.coerceAtLeast(1))
+        onProgress(0f)
         val setsJson = get("$BASE/sets")
         val sets = parseSetNames(setsJson)
         // Which series each set belongs to: one small download per series (about 20).
         val seriesOfSet = mutableMapOf<String, SeriesInfo>()
-        parseSeriesList(get("$BASE/series")).forEachIndexed { seriesIndex, (id, name) ->
+        val seriesList = parseSeriesList(get("$BASE/series"))
+        seriesList.forEachIndexed { seriesIndex, (id, name) ->
+            step(0.02f, 0.2f, seriesIndex, seriesList.size)
             runCatching { parseSeriesSets(get("$BASE/series/${URLEncoder.encode(id, "UTF-8")}")) }
                 .getOrDefault(emptyList())
                 .forEachIndexed { setIndex, setId -> seriesOfSet[setId] = SeriesInfo(id, name, releaseOrder(seriesIndex, setIndex)) }
@@ -32,14 +42,18 @@ object Tcgdex {
         // Rarity isn't in the card list, so ask for each rarity's cards (about 40 small lists).
         // If this fails the cards still work; the Missing cards page just can't group by rarity.
         val rarityOf = mutableMapOf<String, String>()
-        runCatching { parseRarityNames(get("$BASE/rarities")) }.getOrDefault(emptyList()).forEach { rarity ->
+        val rarities = runCatching { parseRarityNames(get("$BASE/rarities")) }.getOrDefault(emptyList())
+        rarities.forEachIndexed { i, rarity ->
+            step(0.2f, 0.55f, i, rarities.size)
             runCatching { parseRarityCards(get("$BASE/rarities/${encodePath(rarity)}")) }
                 .getOrDefault(emptyList())
                 .forEach { id -> rarityOf[id] = rarity }
         }
         // Energy types work the same way: about 11 lists, one per type (for the Search filter).
         val typesOf = mutableMapOf<String, MutableList<String>>()
-        runCatching { parseRarityNames(get("$BASE/types")) }.getOrDefault(emptyList()).forEach { type ->
+        val typeNames = runCatching { parseRarityNames(get("$BASE/types")) }.getOrDefault(emptyList())
+        typeNames.forEachIndexed { i, type ->
+            step(0.55f, 0.72f, i, typeNames.size)
             runCatching { parseRarityCards(get("$BASE/types/${encodePath(type)}")) }
                 .getOrDefault(emptyList())
                 .forEach { id -> typesOf.getOrPut(id) { mutableListOf() } += type }
@@ -51,7 +65,10 @@ object Tcgdex {
                 .getOrDefault(emptyList())
                 .forEach { id -> kindOf[id] = kind }
         }
-        parseCardList(get("$BASE/cards"), sets, seriesOfSet).map { card ->
+        onProgress(0.75f)
+        val cardsJson = get("$BASE/cards")
+        onProgress(0.88f)
+        parseCardList(cardsJson, sets, seriesOfSet).map { card ->
             val types = typesOf[card.id].orEmpty()
             card.copy(
                 rarity = rarityOf[card.id].orEmpty(),

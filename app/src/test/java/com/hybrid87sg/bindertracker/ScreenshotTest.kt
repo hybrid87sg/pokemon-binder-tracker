@@ -8,9 +8,12 @@ import com.hybrid87sg.bindertracker.auth.AppUser
 import com.hybrid87sg.bindertracker.data.Binder
 import com.hybrid87sg.bindertracker.data.SpineColor
 import com.hybrid87sg.bindertracker.ui.components.ColorPicker
-import com.hybrid87sg.bindertracker.ui.components.UpdateDialog
+import com.hybrid87sg.bindertracker.ui.components.DownloadStrip
+import com.hybrid87sg.bindertracker.ui.components.DownloadStripState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -32,7 +35,6 @@ import com.hybrid87sg.bindertracker.ui.screens.StepState
 import com.hybrid87sg.bindertracker.ui.screens.SearchScreen
 import com.hybrid87sg.bindertracker.ui.screens.AccountScreen
 import com.hybrid87sg.bindertracker.ui.screens.PermissionsScreen
-import com.hybrid87sg.bindertracker.update.UpdateInfo
 import com.hybrid87sg.bindertracker.ui.screens.BinderScreen
 import com.hybrid87sg.bindertracker.ui.screens.EditBinderScreen
 import com.hybrid87sg.bindertracker.ui.screens.MissingCardsScreen
@@ -442,16 +444,18 @@ class ScreenshotTest {
         PermissionsScreen(cameraGranted = true, installGranted = false, cameraBlocked = false, onAllowCamera = {}, onAllowInstall = {})
     }
 
-    @Test fun updateDialog() = shoot("6-update-dialog") {
-        ShelfScreen(binders = sample, onOpenBinder = {}, onChangeColor = { _, _ -> }, onAddBinder = {}, onOpenAccount = {}, onSearch = {})
-        UpdateDialog(
-            update = UpdateInfo(8, "0.1.8", "https://example.com/app.apk"),
-            currentVersion = "0.1.7",
-            progress = 0.4f,
-            error = null,
-            onUpdate = {},
-            onLater = {},
-        )
+    @Test fun downloadStrip() = shoot("6-download-strip") {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                ShelfScreen(binders = sample, onOpenBinder = {}, onChangeColor = { _, _ -> }, onAddBinder = {}, onOpenAccount = null, onSearch = null)
+                Column(Modifier.align(Alignment.BottomCenter).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DownloadStrip(DownloadStripState.UpdateDownloading("0.2.33", 0.42f), onInstall = {}, onDownloadNow = {}, onHide = {})
+                    DownloadStrip(DownloadStripState.CardList(0.52f), onInstall = {}, onDownloadNow = {}, onHide = {})
+                    DownloadStrip(DownloadStripState.UpdateReady("0.2.33"), onInstall = {}, onDownloadNow = {}, onHide = {})
+                }
+            }
+            MainTabBar(current = MainTab.Binders, missing = 42, onSelect = {})
+        }
     }
 
     @Test fun shelfWithTabs() = shoot("7-shelf-tabs") {

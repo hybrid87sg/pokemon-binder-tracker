@@ -58,7 +58,14 @@ import com.hybrid87sg.bindertracker.tcgdex.CardDetails
 import com.hybrid87sg.bindertracker.tcgdex.Tcgdex
 import androidx.room.withTransaction
 import java.io.File
-import com.hybrid87sg.bindertracker.update.UpdateInfo
+import androidx.work.WorkInfo
+import com.hybrid87sg.bindertracker.ui.components.DownloadStripState
+import com.hybrid87sg.bindertracker.ui.components.downloadStripFor
+import com.hybrid87sg.bindertracker.ui.components.hideKey
+import com.hybrid87sg.bindertracker.update.BackgroundDownloads
+import com.hybrid87sg.bindertracker.update.UpdateCheck
+import com.hybrid87sg.bindertracker.update.UpdateState
+import com.hybrid87sg.bindertracker.update.UpdateStore
 import com.hybrid87sg.bindertracker.update.Updater
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -203,42 +210,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- App updates ----
+    // The download itself runs in the background (BackgroundDownloads), so it
+    // carries on when the app closes; this part shows its progress.
 
     private val updater = Updater(app)
     val currentVersion: String = updater.currentVersionName
 
-    /** A newer version waiting to be installed, or null. Shows the update pop-up. */
-    private val _update = MutableStateFlow<UpdateInfo?>(null)
-    val update: StateFlow<UpdateInfo?> = _update.asStateFlow()
-
-    /** Download progress 0.0–1.0 while downloading, otherwise null. */
-    private val _updateProgress = MutableStateFlow<Float?>(null)
-    val updateProgress: StateFlow<Float?> = _updateProgress.asStateFlow()
-
-    private val _updateError = MutableStateFlow<String?>(null)
-    val updateError: StateFlow<String?> = _updateError.asStateFlow()
+    /** Me > App updates switches, the version GitHub has, and whether it's downloaded. */
+    val updateState: StateFlow<UpdateState> = UpdateStore.state.also { UpdateStore.load(app) }
 
     /** Result of pressing "Check for updates" on the Account screen. */
     private val _updateCheckMessage = MutableStateFlow<String?>(null)
     val updateCheckMessage: StateFlow<String?> = _updateCheckMessage.asStateFlow()
 
-    // The version the person said "Later" to, so we don't keep asking about it.
-    private var postponedVersionCode: Int? = null
+    private var checking = false
 
     /**
      * Asks GitHub whether a newer version exists. Runs every time the app
      * comes to the front. [manual] = the person pressed "Check for updates".
+     * A newer version starts downloading in the background by itself.
      */
     fun checkForUpdate(manual: Boolean = false) {
-        if (_updateProgress.value != null) return // already downloading
+        if (checking) return
+        checking = true
         viewModelScope.launch {
             if (manual) _updateCheckMessage.value = "Checking…"
-            val newer = runCatching { updater.findNewerVersion() }
+            val newer = runCatching { UpdateCheck.run(getApplication()) }
+            checking = false
             newer.onSuccess { info ->
-                if (info != null && (manual || info.versionCode != postponedVersionCode)) {
-                    _updateError.value = null
-                    _update.value = info
-                }
                 if (manual) _updateCheckMessage.value = if (info == null) "You have the latest version." else null
             }
             newer.onFailure {
@@ -247,29 +246,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Downloads the new version, then opens Android's install screen. */
+    /** Install the downloaded update, or start downloading it now (on any connection). */
     fun installUpdate() {
-        val info = _update.value ?: return
-        viewModelScope.launch {
-            _updateError.value = null
-            _updateProgress.value = 0f
-            try {
-                val file = updater.download(info) { _updateProgress.value = it }
-                _updateProgress.value = null
-                _update.value = null
-                updater.install(file)
-            } catch (e: Exception) {
-                _updateProgress.value = null
-                _updateError.value = "Download failed. Check your internet connection and try again."
-            }
-        }
+        val file = UpdateStore.readyFile(getApplication())
+        if (file != null) updater.install(file)
+        else if (updateState.value.available != null) BackgroundDownloads.downloadUpdate(getApplication(), anyNetwork = true)
     }
 
-    fun postponeUpdate() {
-        postponedVersionCode = _update.value?.versionCode
-        _update.value = null
-        _updateError.value = null
+    fun setAutoUpdate(on: Boolean) {
+        UpdateStore.setAutoDownload(getApplication(), on)
+        BackgroundDownloads.settingsChanged(getApplication())
     }
+
+    fun setUpdatesOnMobileData(on: Boolean) {
+        UpdateStore.setUseMobileData(getApplication(), on)
+        BackgroundDownloads.settingsChanged(getApplication())
+    }
+
+    private val updateWork = BackgroundDownloads.updateDownload(app)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val cardListWork = BackgroundDownloads.cardList(app)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    // The strip you tapped Hide on, so it stays hidden until something changes.
+    private val hiddenStrip = MutableStateFlow<DownloadStripState?>(null)
+    fun hideDownloadStrip(strip: DownloadStripState) { hiddenStrip.value = strip.hideKey() }
+
+    /** What the small strip above the tabs shows, or null for nothing. */
+    val downloadStrip: StateFlow<DownloadStripState?> =
+        combine(updateState, updateWork, cardListWork, hiddenStrip) { update, work, cards, hidden ->
+            downloadStripFor(update, work, cards).takeIf { it?.hideKey() != hidden }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun binder(id: String): Flow<Binder?> =
         binderDao.observeBinder(id).combine(viewPrefs.masterSets) { b, chosen -> b?.let { viewPrefs.personal(it, chosen) } }
@@ -406,22 +413,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val cardCount: StateFlow<Int> = cardIndex.countFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
-    private val _indexDownloading = MutableStateFlow(false)
-    val indexDownloading: StateFlow<Boolean> = _indexDownloading.asStateFlow()
+    // The card list downloads in the background too (BackgroundDownloads.CardListWorker).
+    val indexDownloading: StateFlow<Boolean> = cardListWork
+        .map { it?.state == WorkInfo.State.RUNNING }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private val _indexError = MutableStateFlow<String?>(null)
-    val indexError: StateFlow<String?> = _indexError.asStateFlow()
+    val indexError: StateFlow<String?> = cardListWork
+        .map { work ->
+            val failed = work?.state == WorkInfo.State.FAILED ||
+                (work?.state == WorkInfo.State.ENQUEUED && work.runAttemptCount > 0)
+            if (failed) "Couldn't download the card list. Check your internet connection and try again." else null
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Downloads the card list if it's missing or a week old. [force] = always. */
     fun refreshCardIndex(force: Boolean = false) {
-        if (_indexDownloading.value) return
         viewModelScope.launch {
             if (!force && !cardIndex.needsRefresh()) return@launch
-            _indexDownloading.value = true
-            _indexError.value = null
-            runCatching { cardIndex.refresh() }
-                .onFailure { _indexError.value = "Couldn't download the card list. Check your internet connection and try again." }
-            _indexDownloading.value = false
+            BackgroundDownloads.refreshCardList(getApplication(), force, hasCards = db.cardDao().count() > 0)
         }
     }
 
