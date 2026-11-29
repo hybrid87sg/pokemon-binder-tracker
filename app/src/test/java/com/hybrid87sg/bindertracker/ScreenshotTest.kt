@@ -284,6 +284,41 @@ class ScreenshotTest {
         )
     }
 
+    private val sampleFilter = com.hybrid87sg.bindertracker.data.SearchFilter()
+        .toggle(com.hybrid87sg.bindertracker.data.SearchFilter.Quick.NotMine)
+        .toggle(com.hybrid87sg.bindertracker.data.SearchFilter.Section.Expansion, "set:sv03.5")
+        .toggle(com.hybrid87sg.bindertracker.data.SearchFilter.Section.Type, "Lightning")
+    private val sampleCounts = com.hybrid87sg.bindertracker.data.SearchFilterCounts(
+        total = 2,
+        quick = com.hybrid87sg.bindertracker.data.SearchFilter.Quick.entries.associateWith { 2 },
+        options = mapOf(
+            com.hybrid87sg.bindertracker.data.SearchFilter.Section.Expansion to mapOf("sv03.5" to 2, "sv02" to 5),
+            com.hybrid87sg.bindertracker.data.SearchFilter.Section.Rarity to mapOf("Common" to 1, "Illustration rare" to 1),
+            com.hybrid87sg.bindertracker.data.SearchFilter.Section.Type to mapOf("Lightning" to 2, "Fire" to 3),
+            com.hybrid87sg.bindertracker.data.SearchFilter.Section.Kind to mapOf("Pokemon" to 2),
+        ),
+    )
+
+    @Test fun searchTabFiltered() = shoot("7e-search-filter-on") {
+        SearchScreen(
+            title = "Search", backLabel = "Shelf", query = "", onQueryChange = {},
+            results = sampleCards.filter { it.setId == "sv03.5" }, searching = false, status = status,
+            onBack = {}, onCardClick = {}, onRefreshIndex = {}, autoFocus = false, showBack = false,
+            expansions = sampleExpansions,
+            searchFilter = com.hybrid87sg.bindertracker.ui.screens.SearchFilterState(sampleFilter, {}, false, {}, sampleCounts),
+        )
+    }
+
+    @Test fun searchTabFilterMenu() = shoot("7f-search-filter-menu") {
+        SearchScreen(
+            title = "Search", backLabel = "Shelf", query = "pikachu", onQueryChange = {},
+            results = sampleCards, searching = false, status = status,
+            onBack = {}, onCardClick = {}, onRefreshIndex = {}, autoFocus = false, showBack = false,
+            expansions = sampleExpansions,
+            searchFilter = com.hybrid87sg.bindertracker.ui.screens.SearchFilterState(sampleFilter, {}, true, {}, sampleCounts),
+        )
+    }
+
     @Test fun expansionPicker() = shoot("7d-expansion-picker") {
         Box(Modifier.background(AppColors.Surface)) {
             ExpansionPicker(sampleExpansions, selectedSeries = "sv", selectedSet = "", onPick = { _, _ -> })

@@ -510,6 +510,8 @@ private fun App(
                 showBack = false,
                 status = indexStatus(vm),
                 search = vm::searchCards,
+                filterSearch = vm::searchFiltered,
+                filterCounts = vm::searchFilterCounts,
                 loadExpansions = vm::expansionList,
                 onBack = { nav.popBackStack() },
                 onCardClick = { card ->

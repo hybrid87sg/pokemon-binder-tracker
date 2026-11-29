@@ -19,13 +19,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * 3: + cards.seriesId / seriesName / seriesOrder (series filter)
  * 4: + binders.role / ownerName / memberCount (shared binders)
  * 5: + binders.followedSets / countSecretRares, cards.rarity / setOfficial (Missing cards)
+ * 6: + cards.types / category (Search tab filter: Type and Card kind)
  */
 @Database(
     entities = [Binder::class, Card::class, Page::class, Pocket::class],
-    version = 5,
+    version = 6,
     exportSchema = true,
     // 1->2 and 2->3 are worked out by Room from the saved descriptions in app/schemas.
-    // 3->4 and 4->5 are written by hand below (the version 4 description was never saved).
+    // 3->4, 4->5 and 5->6 are written by hand below (the version 4 description was never saved).
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -58,6 +59,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Search tab filter: each card's energy types ("Fire", or "Water,Psychic") and kind ("Pokemon", "Trainer", "Energy"). */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `cards` ADD COLUMN `types` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `cards` ADD COLUMN `category` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Every hand-written step, in order (the tests use the same list). */
+        val MIGRATIONS = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+
         /** Opens the database once and reuses it everywhere after that. */
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
@@ -65,7 +77,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "binder-tracker.db",
-                ).addMigrations(MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+                ).addMigrations(*MIGRATIONS).build().also { instance = it }
             }
     }
 }
