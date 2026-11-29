@@ -82,18 +82,19 @@ import com.hybrid87sg.bindertracker.ui.screens.FilterLogic.Section
 import com.hybrid87sg.bindertracker.ui.theme.AppColors
 
 /**
- * The round Filter button at the bottom right of the binder page, next to the
- * right page arrow (same size as the arrows). Glows neon with a count when on.
+ * The round floating Filter button at the bottom right of the binder page (see [FilterFab]).
+ * Glows neon with a count when on.
  */
 @Composable
 internal fun FilterIconButton(count: Int, open: Boolean, onClick: () -> Unit) {
     val neon = BatchNeon
     val on = count > 0
-    Box(Modifier.size(52.dp)) {
+    Box(Modifier.size(FilterFabSize)) {
         Box(
             Modifier.matchParentSize()
-                .then(if (on) Modifier.drawBehind { drawCircle(neon.copy(alpha = 0.35f), radius = size.minDimension / 2 + 3f * density) }
-                    else Modifier.shadow(3.dp, CircleShape, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow))
+                // Floating: a deeper shadow than the page arrows, plus the neon glow when a filter is on.
+                .then(if (on) Modifier.drawBehind { drawCircle(neon.copy(alpha = 0.35f), radius = size.minDimension / 2 + 4f * density) } else Modifier)
+                .shadow(8.dp, CircleShape, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
                 .clip(CircleShape)
                 .background(if (on) neon else if (open) AppColors.Surface2 else AppColors.Group)
                 .clickable(role = Role.Button, onClick = onClick)
@@ -114,6 +115,25 @@ internal fun FilterIconButton(count: Int, open: Boolean, onClick: () -> Unit) {
                 Text("$count", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = neon)
             }
         }
+    }
+}
+
+/** How big the floating Filter button is. Rows it floats over leave this much room on the right. */
+internal val FilterFabSize = 56.dp
+
+/**
+ * The Filter button floating over the binder page, in the bottom-right corner level with the
+ * page arrows. It belongs to no row, so it stays put when the Results pages swap in.
+ */
+@Composable
+internal fun BoxScope.FilterFab(visible: Boolean, count: Int, open: Boolean, onClick: () -> Unit) {
+    AnimatedVisibility(
+        visible,
+        enter = fadeIn() + scaleIn(initialScale = 0.8f),
+        exit = fadeOut() + scaleOut(targetScale = 0.8f),
+        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 10.dp),
+    ) {
+        FilterIconButton(count, open, onClick)
     }
 }
 
@@ -465,7 +485,7 @@ internal fun FilterResults(
     onOpen: (FilterLogic.Item) -> Unit,
     onShowInBinder: (FilterLogic.Item) -> Unit,
     modifier: Modifier = Modifier,
-    /** The Filter button, kept at the bottom right so filters can still be changed or cleared. */
+    /** Room kept free at the right of the Results row (the floating Filter button sits there). */
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val neon = BatchNeon
@@ -540,7 +560,7 @@ internal fun FilterResults(
         }
         // Results 1 of 3, with arrows.
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ResultsArrow(com.hybrid87sg.bindertracker.R.drawable.ic_chevron_left, "Previous results", page > 0) { page-- }

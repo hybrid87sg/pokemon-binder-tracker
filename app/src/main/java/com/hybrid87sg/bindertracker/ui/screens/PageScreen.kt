@@ -1000,9 +1000,8 @@ fun PageScreen(
                 onOpen = { item -> onViewCard(item.pageId, item.position) },
                 onShowInBinder = { item -> filterTogether = false; if (item.pageId != pageId) goToPage(item.pageId) },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                // The results pages replace the page arrows, so the Filter button must come along
-                // (otherwise there is no way to change or clear the filter).
-                trailing = { FilterIconButton(filter.count, filterOpen) { filterOpen = !filterOpen } },
+                // Keep the corner free for the floating Filter button.
+                trailing = { Spacer(Modifier.size(FilterFabSize)) },
             )
         } else {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -1228,22 +1227,29 @@ fun PageScreen(
                 onJump = if (pageIds.size > 1) ({ jumping = true }) else null,
                 ping = ping,
                 onPlaced = { k, c -> drag.rectOf(c)?.let { dotCenters[k] = it.center } },
-                // Filter: a round button at the bottom right, next to the right arrow. It opens
-                // a menu with Main set / Master set (just for this phone) and things to find.
-                trailing = { FilterIconButton(filter.count, filterOpen) { filterOpen = !filterOpen } },
+                // Folded, keep the corner free for the floating Filter button (unfolded the arrows
+                // sit in the middle, well away from it).
+                trailing = if (open) null else ({ Spacer(Modifier.size(FilterFabSize)) }),
             )
         } else {
-            // One page only (no "Go to page"): the Glossary button sits here instead, Filter on the right.
-            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+            // One page only (no "Go to page"): the Glossary button sits here instead (the floating
+            // Filter button is in the corner). Keeps the row's height so the Filter lines up.
+            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp).heightIn(min = 52.dp), contentAlignment = Alignment.Center) {
                 onOpenGlossary?.let { GlossaryButton(it) }
-                Box(Modifier.align(Alignment.CenterEnd)) {
-                    FilterIconButton(filter.count, filterOpen) { filterOpen = !filterOpen }
-                }
             }
         }
         }
         }
     }
+
+    // The Filter button, floating in the bottom-right corner level with the page arrows. It opens
+    // a menu with Main set / Master set (just for this phone) and things to find. Hidden while
+    // batch editing or using the Page pattern editor, like before.
+    FilterFab(
+        visible = !editing && !patternOpen,
+        count = filter.count,
+        open = filterOpen,
+    ) { filterOpen = !filterOpen }
 
     // The Filter menu, rising from the Filter button at the bottom right.
     FilterMenu(
