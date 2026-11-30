@@ -161,13 +161,15 @@ fun SpineArt(
         if (fill != null) {
             // How full the binder is: dark bar on pale spines, white on dark ones.
             val barColor = if (pale) AppColors.Black else AppColors.White
-            Box(
-                Modifier.padding(horizontal = 9.dp).fillMaxWidth().height(5.dp)
-                    .clip(RoundedCornerShape(3.dp)).background(barColor.copy(alpha = 0.25f)),
-            ) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(fill.coerceIn(0f, 1f)).clip(RoundedCornerShape(3.dp)).background(barColor))
-            }
-            Spacer(Modifier.height(5.dp))
+            // A wavy line (Material 3 Expressive) that wiggles where the binder is full.
+            WavyProgress(
+                fill, Modifier.padding(horizontal = 9.dp),
+                brush = androidx.compose.ui.graphics.SolidColor(barColor),
+                track = barColor.copy(alpha = 0.25f),
+                thickness = 3.dp,
+                animate = false,
+            )
+            Spacer(Modifier.height(3.dp))
         }
         Text(
             text = tag,
@@ -255,7 +257,8 @@ fun PrimaryButton(
         enabled = enabled,
         interactionSource = press,
         modifier = modifier.fillMaxWidth().height(56.dp).pressSquish(press),
-        shape = AppShapes.Pill,
+        // The corners get less round while pressed, then spring back (Material 3 Expressive).
+        shape = morphingPill(press),
         colors = ButtonDefaults.buttonColors(
             containerColor = AppColors.Accent,
             contentColor = AppColors.White,
@@ -287,7 +290,7 @@ fun TonalButton(
         enabled = enabled,
         interactionSource = press,
         modifier = modifier.then(if (fullWidth) Modifier.fillMaxWidth() else Modifier).heightIn(min = 52.dp).pressSquish(press),
-        shape = AppShapes.Pill,
+        shape = morphingPill(press),
         elevation = null,
         colors = ButtonDefaults.buttonColors(
             containerColor = AppColors.Tonal,
@@ -381,8 +384,8 @@ fun SettingsGroup(modifier: Modifier = Modifier, label: String? = null, content:
     Column(modifier.fillMaxWidth()) {
         if (label != null) GroupLabel(label)
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             content = content,
         )
     }
@@ -407,6 +410,8 @@ fun SettingsRow(
 ) {
     Row(
         modifier.fillMaxWidth()
+            // Small inner corners: the group's big round outer corners come from SettingsGroup.
+            .clip(RoundedCornerShape(6.dp))
             .background(AppColors.Group)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .heightIn(min = 60.dp)
@@ -416,7 +421,7 @@ fun SettingsRow(
         when {
             leading != null -> { Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { leading() }; Spacer(Modifier.width(14.dp)) }
             icon != null -> {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(AppColors.Tonal), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(AppColors.Tonal), contentAlignment = Alignment.Center) {
                     Icon(painterResource(icon), contentDescription = null, tint = AppColors.OnTonal, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(14.dp))

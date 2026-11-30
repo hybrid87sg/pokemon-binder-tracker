@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ButtonDefaults
@@ -233,23 +235,29 @@ fun SearchScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                label = { Text("Card name or number") },
-                placeholder = { Text("e.g. Pikachu or 025/165") },
+                // A tall filled search pill with no outline (Material 3 search bar look).
+                placeholder = { Text("Card name or number, e.g. Pikachu") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 // A rounded search pill with a magnifying glass (2026 refresh).
-                shape = RoundedCornerShape(28.dp),
+                shape = com.hybrid87sg.bindertracker.ui.theme.AppShapes.Pill,
                 leadingIcon = { com.hybrid87sg.bindertracker.ui.components.SmallIcon(com.hybrid87sg.bindertracker.R.drawable.ic_search, AppColors.Muted, size = 22.dp) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = AppColors.Group,
+                    unfocusedContainerColor = AppColors.Tonal,
                     focusedContainerColor = AppColors.Surface,
-                    unfocusedBorderColor = AppColors.Border,
+                    unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                    focusedBorderColor = AppColors.AccentText,
+                    unfocusedPlaceholderColor = AppColors.OnTonal.copy(alpha = 0.75f),
                 ),
                 trailingIcon = if (searching) {
                     { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
                 } else null,
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).focusRequester(focus),
             )
+            // Quick filters as one-tap chips under the search bar. The chosen ones turn into pills.
+            if (searchFilter != null && status.count > 0) {
+                QuickChips(searchFilter.filter, onChange = searchFilter.onChange)
+            }
             if (expansions.isNotEmpty() && searchFilter == null) {
                 ExpansionFilter(expansions, selectedSeries, selectedSet, onFilterChange)
                 if (filterNote != null) Text(filterNote, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
@@ -260,7 +268,8 @@ fun SearchScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             // With the Filter button, leave room so it doesn't cover the last card.
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (searchFilter != null) 72.dp else 0.dp)),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            // Results sit in rounded groups with thin 2dp gaps (Material 3 Expressive lists).
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             when {
                 status.count == 0 -> item { IndexEmptyState(status, onRefreshIndex) }
@@ -311,14 +320,15 @@ fun SearchScreen(
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = AppColors.Muted,
+                            modifier = Modifier.padding(bottom = 6.dp),
                         )
                     }
                     if (mine.isNotEmpty()) {
                         item(key = "mine") { SectionLabel("In your binders") }
-                        items(mine, key = { it.id }) { card -> CardRow(card, places[card.id]) { onCardClick(card) } }
+                        itemsIndexed(mine, key = { _, c -> c.id }) { i, card -> CardRow(card, places[card.id], groupShape(i, mine.size)) { onCardClick(card) } }
                         if (others.isNotEmpty()) item(key = "others") { SectionLabel("All other cards") }
                     }
-                    items(others, key = { it.id }) { card -> CardRow(card) { onCardClick(card) } }
+                    itemsIndexed(others, key = { _, c -> c.id }) { i, card -> CardRow(card, shape = groupShape(i, others.size)) { onCardClick(card) } }
                 }
             }
             if (status.count > 0 && barShown) item(key = "footer") { IndexFooter(status, onRefreshIndex, inline = true) }
@@ -554,16 +564,60 @@ private fun SectionLabel(text: String) {
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.8.sp,
         color = AppColors.Muted,
-        modifier = Modifier.padding(top = 6.dp),
+        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp),
+    )
+}
+
+/** Row [index] of [count] in a list group: big round corners at the group's ends, small ones inside. */
+private fun groupShape(index: Int, count: Int) = RoundedCornerShape(
+    topStart = if (index == 0) 24.dp else 6.dp, topEnd = if (index == 0) 24.dp else 6.dp,
+    bottomStart = if (index == count - 1) 24.dp else 6.dp, bottomEnd = if (index == count - 1) 24.dp else 6.dp,
+)
+
+/** "All cards" plus the quick picks from the Filter menu, as a row of chips. */
+@Composable
+private fun QuickChips(filter: com.hybrid87sg.bindertracker.data.SearchFilter, onChange: (com.hybrid87sg.bindertracker.data.SearchFilter) -> Unit) {
+    val quick = com.hybrid87sg.bindertracker.data.SearchFilter.Quick.entries
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "all") {
+            QuickChip("All cards", selected = filter.quick.isEmpty()) { onChange(filter.copy(quick = emptySet())) }
+        }
+        items(quick.size, key = { quick[it].name }) { i ->
+            val q = quick[i]
+            QuickChip(q.label, selected = q in filter.quick) { onChange(filter.toggle(q)) }
+        }
+    }
+}
+
+@Composable
+private fun QuickChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val corner by androidx.compose.animation.core.animateDpAsState(
+        if (selected) 20.dp else 10.dp, com.hybrid87sg.bindertracker.ui.components.expressiveSpring(), label = "chip",
+    )
+    val shape = RoundedCornerShape(corner)
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = if (selected) AppColors.White else AppColors.Ink,
+        maxLines = 1,
+        modifier = Modifier.clip(shape)
+            .background(if (selected) AppColors.Accent else AppColors.Group)
+            .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.Checkbox, onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
     )
 }
 
 /** One card in the results. [place] says where it is in your binders, if it's yours. */
 @Composable
-private fun CardRow(card: Card, place: String? = null, onClick: () -> Unit) {
+private fun CardRow(card: Card, place: String? = null, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp), onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = shape,
         color = AppColors.Group,
         modifier = Modifier.fillMaxWidth(),
     ) {

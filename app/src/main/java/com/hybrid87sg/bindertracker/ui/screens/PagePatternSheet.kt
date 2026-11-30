@@ -317,7 +317,7 @@ private fun SwitchRow(title: String, hint: String, on: Boolean, onChange: (Boole
             Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AppColors.Ink)
             Text(hint, fontSize = 12.sp, color = AppColors.Muted)
         }
-        Switch(checked = on, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedTrackColor = AppColors.Accent))
+        com.hybrid87sg.bindertracker.ui.components.TickSwitch(checked = on, onCheckedChange = onChange)
     }
 }
 

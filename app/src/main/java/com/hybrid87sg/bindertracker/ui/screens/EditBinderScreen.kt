@@ -253,7 +253,7 @@ private fun CollectingSection(
                 Text("Count secret rares", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                 Text("Master set: cards numbered past the set size. Just on this phone.", style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
             }
-            Switch(checked = secret, onCheckedChange = onSecret)
+            com.hybrid87sg.bindertracker.ui.components.TickSwitch(checked = secret, onCheckedChange = onSecret)
         }
     }
 }

@@ -1732,7 +1732,15 @@ private fun PageArrows(
       // The arrows sit right beside the page label, all centred in the space left of the
       // trailing button (unfolded, the trailing button joins the group in the middle).
       Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (open) 12.dp else 8.dp)) {
+      // Material 3 Expressive floating toolbar: the arrows and the page label in one tinted pill.
+      Row(
+        Modifier.shadow(8.dp, com.hybrid87sg.bindertracker.ui.theme.AppShapes.Pill, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
+            .clip(com.hybrid87sg.bindertracker.ui.theme.AppShapes.Pill)
+            .background(AppColors.Tonal)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (open) 8.dp else 2.dp),
+      ) {
         ArrowButton(R.drawable.ic_chevron_left, "Previous page", canPrev, onPrev, Modifier.onGloballyPositioned { onPlaced(PREV_ARROW, it) })
         Column(
             Modifier.weight(1f, fill = false).clip(RoundedCornerShape(16.dp))
@@ -1742,8 +1750,8 @@ private fun PageArrows(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink, maxLines = 1)
-                if (onJump != null) com.hybrid87sg.bindertracker.ui.components.SmallIcon(com.hybrid87sg.bindertracker.R.drawable.ic_expand_more, AppColors.Muted, Modifier.padding(start = 4.dp), size = 16.dp)
+                Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = AppColors.OnTonal, maxLines = 1)
+                if (onJump != null) com.hybrid87sg.bindertracker.ui.components.SmallIcon(com.hybrid87sg.bindertracker.R.drawable.ic_expand_more, AppColors.OnTonal, Modifier.padding(start = 4.dp), size = 16.dp)
             }
             if (dotCount <= 12) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1796,14 +1804,13 @@ private fun ArrowButton(icon: Int, label: String, enabled: Boolean, onClick: () 
         enabled = enabled,
         interactionSource = press,
         shape = CircleShape,
-        // A round floating button (no outline), dimmed at the first and last page.
-        color = if (enabled) AppColors.Group else AppColors.Group.copy(alpha = 0.5f),
-        contentColor = if (enabled) AppColors.Ink else AppColors.BorderStrong,
-        shadowElevation = if (enabled) 3.dp else 0.dp,
-        modifier = modifier.size(52.dp).pressSquish(press).semantics { contentDescription = label },
+        // A round button inside the floating toolbar, faded at the first and last page.
+        color = Color.Transparent,
+        contentColor = if (enabled) AppColors.OnTonal else AppColors.OnTonal.copy(alpha = 0.35f),
+        modifier = modifier.size(48.dp).pressSquish(press).semantics { contentDescription = label },
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp))
         }
     }
 }

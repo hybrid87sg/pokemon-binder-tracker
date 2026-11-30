@@ -30,6 +30,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
@@ -166,7 +167,8 @@ fun ShelfScreen(
     val cards = binders.sumOf { fill[it.id]?.filled ?: 0 }
     val pockets = binders.sumOf { fill[it.id]?.total ?: 0 }
     // All binders, then the "Add binder" slot, cut into rows of 4.
-    val items: List<ShelfItem> = binders.map { ShelfItem.BinderItem(it) } + ShelfItem.AddItem
+    // (Folded, the floating "New binder" button adds binders instead of the empty slot.)
+    val items: List<ShelfItem> = binders.map { ShelfItem.BinderItem(it) } + (if (wide) listOf(ShelfItem.AddItem) else emptyList())
     val rows = items.chunked(SPINES_PER_ROW)
 
     // Where the title and totals end (in the window), so the 3D shelf keeps its binders below them.
@@ -231,7 +233,9 @@ fun ShelfScreen(
                 // and the phone's own navigation bar (folded and unfolded); scroll for the rest.
                 bottomClear = with(density) {
                     val navBar = WindowInsets.navigationBars.getBottom(density).toFloat()
-                    kotlin.math.max(com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current.toPx(), navBar) + 12.dp.toPx()
+                    kotlin.math.max(com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current.toPx(), navBar) + 12.dp.toPx() +
+                        // Folded, also keep clear of the floating "New binder" button.
+                        (if (wide) 0f else NewBinderClearance.toPx())
                 },
                 onOpen = { id, pageId ->
                     binders.firstOrNull { it.id == id }?.let { b ->
@@ -257,9 +261,6 @@ fun ShelfScreen(
             if (onJoin != null) add(GroupButton(R.drawable.ic_qr, "Join a shared binder", onClick = onJoin))
             if (onLookChange != null) add(GroupButton(R.drawable.ic_edit, "Edit shelf", onClick = { editing = true }))
             else if (onEditShelf != null) add(GroupButton(R.drawable.ic_edit, "Edit shelf", onClick = onEditShelf))
-            // The 3D shelf has no empty "Add binder" slot, so it's a button up here
-            // (unfolded, the big + on the side rail does this instead).
-            if (use3D && !headerWide) add(GroupButton(R.drawable.ic_plus, "Add binder", primary = true, onClick = onAddBinder))
             if (onOpenAccount != null) add(GroupButton(R.drawable.ic_person, "Account", onClick = onOpenAccount))
         }
         Column(
@@ -271,11 +272,18 @@ fun ShelfScreen(
                 if (headerButtons.isNotEmpty()) IconButtonGroup(headerButtons)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("My binders", style = MaterialTheme.typography.headlineLarge, maxLines = 1, modifier = Modifier.weight(1f))
-                // Spines / Covers, right under the Edit shelf button (only on the 3D shelf).
-                if (use3D && onLookChange != null) {
-                    ViewPill(view = look.view, onPick = { onLookChange(look.copy(view = it)) })
-                }
+                // A bigger, bolder title (Material 3 Expressive).
+                Text("My binders", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 44.sp, lineHeight = 46.sp), maxLines = 1, modifier = Modifier.weight(1f))
+            }
+            // Spine side / Cover side as one joined button group (only on the 3D shelf).
+            if (use3D && onLookChange != null) {
+                val views = listOf(com.hybrid87sg.bindertracker.data.ShelfView.Spine, com.hybrid87sg.bindertracker.data.ShelfView.Cover)
+                com.hybrid87sg.bindertracker.ui.components.ButtonGroup(
+                    options = listOf("Spine side", "Cover side"),
+                    selected = views.indexOf(look.view).coerceAtLeast(0),
+                    onSelect = { i -> if (views[i] != look.view) onLookChange(look.copy(view = views[i])) },
+                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+                )
             }
         }
 
@@ -312,7 +320,7 @@ fun ShelfScreen(
         // with many binders still scrolls smoothly.
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (wide) 0.dp else NewBinderClearance)),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             itemsIndexed(rows) { rowIndex, row ->
@@ -384,6 +392,31 @@ fun ShelfScreen(
         }
         }
     }
+        // Folded: a big floating "New binder" button above the tab bar (Material 3 Expressive
+        // extended button). Unfolded, the + on the side rail does this.
+        if (!wide && !editing) {
+            val press = remember { MutableInteractionSource() }
+            // Its corners get tighter while pressed, then spring back.
+            val fabPressed by press.collectIsPressedAsState()
+            val fabCorner by androidx.compose.animation.core.animateDpAsState(
+                if (fabPressed) 12.dp else 20.dp, com.hybrid87sg.bindertracker.ui.components.expressiveSpring(), label = "fabCorner",
+            )
+            androidx.compose.material3.ExtendedFloatingActionButton(
+                onClick = onAddBinder,
+                interactionSource = press,
+                shape = RoundedCornerShape(fabCorner),
+                containerColor = AppColors.Accent,
+                contentColor = AppColors.White,
+                icon = { Icon(painterResource(R.drawable.ic_plus), contentDescription = null, modifier = Modifier.size(22.dp)) },
+                text = { Text("New binder", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + 12.dp)
+                    .navigationBarsPadding()
+                    .then(headerFade)
+                    .pressSquish(press),
+            )
+        }
+
         // Edit shelf: a sheet over the bottom of the shelf, or a panel on the right when unfolded.
         if (onLookChange != null && (editing || editIn > 0.001f)) {
             val shape = if (wide) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -410,6 +443,9 @@ fun ShelfScreen(
         }
     }
 }
+
+/** Room left under the shelf (folded) so the floating "New binder" button doesn't cover a binder. */
+private val NewBinderClearance = 72.dp
 
 /** How wide Edit shelf is when it sits on the right (phone unfolded). */
 private val SheetWidth = 340.dp

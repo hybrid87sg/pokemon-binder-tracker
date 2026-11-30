@@ -132,9 +132,11 @@ fun MainTabBar(
 private fun BarItem(tab: MainTab, selected: Boolean, missing: Int, onClick: () -> Unit) {
     val pill by animateFloatAsState(if (selected) 1f else 0f, tween(Motion.Medium), label = "pill")
     val tint by animateColorAsState(if (selected) AppColors.Black else AppColors.Muted, tween(Motion.Medium), label = "tint")
+    // The chosen tab's pill stands a little taller, with a springy bounce (Material 3 Expressive).
+    val itemHeight by animateDpAsState(if (selected) 56.dp else 52.dp, expressiveSpring(), label = "tabHeight")
     Row(
         Modifier
-            .heightIn(min = 52.dp)
+            .heightIn(min = itemHeight)
             .clip(AppShapes.Pill)
             .drawBehind { if (pill > 0f) drawRoundRect(holoBrush(size.width), alpha = pill, cornerRadius = CornerRadius(size.height / 2)) }
             .selectable(selected = selected, onClick = onClick, role = Role.Tab)

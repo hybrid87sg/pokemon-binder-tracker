@@ -97,10 +97,9 @@ fun EditShelfSheet(
                         Text("Real 3D binders", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AppColors.Ink)
                         Text("Off: the flat drawn shelf", fontSize = 12.sp, color = AppColors.Muted)
                     }
-                    Switch(
+                    com.hybrid87sg.bindertracker.ui.components.TickSwitch(
                         checked = look.threeD,
                         onCheckedChange = { onChange(look.copy(threeD = it)) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = AppColors.Accent),
                     )
                 }
             }
