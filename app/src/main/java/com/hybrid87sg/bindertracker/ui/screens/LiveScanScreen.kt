@@ -545,7 +545,7 @@ fun LiveScanScreen(
                 LadderRow(4, "Artwork", ladder.artwork)
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Then scan the next empty pocket", style = MaterialTheme.typography.bodyMedium, color = AppColors.Ink, modifier = Modifier.weight(1f))
-                    Switch(checked = autoNext, onCheckedChange = onAutoNextChange)
+                    com.hybrid87sg.bindertracker.ui.components.TickSwitch(checked = autoNext, onCheckedChange = onAutoNextChange)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onChooseFromList) { Text("Choose from list", color = AppColors.AccentText, fontWeight = FontWeight.SemiBold) }

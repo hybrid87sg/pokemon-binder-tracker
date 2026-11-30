@@ -249,7 +249,7 @@ fun AccountScreen(
                     if (user.isLocalOnly) SignInPill(onSignOut)
                     else SignOutPill { confirmSignOut = true }
                 }
-                Text(if (showBack) "Account" else "Me", style = MaterialTheme.typography.headlineLarge)
+                Text(if (showBack) "Account" else "Me", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 44.sp, lineHeight = 46.sp))
             }
             if (unfolded) {
                 // Unfolded: two columns side by side.
@@ -271,17 +271,19 @@ fun AccountScreen(
     }
 }
 
-/** Top-right red "Sign out" pill. Soft red fill with a red edge, so it reads as a warning. */
+/**
+ * Top-right "Sign out" pill. A soft tinted pill (it used to be red on every visit);
+ * the confirm sheet still asks before anything happens.
+ */
 @Composable
 private fun SignOutPill(onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         interactionSource = press,
-        shape = AppShapes.Pill,
-        color = AppColors.Danger.copy(alpha = if (AppColors.isDark) 0.18f else 0.10f),
-        contentColor = AppColors.Danger,
-        border = BorderStroke(1.dp, AppColors.Danger.copy(alpha = 0.55f)),
+        shape = com.hybrid87sg.bindertracker.ui.components.morphingPill(press),
+        color = AppColors.Tonal,
+        contentColor = AppColors.OnTonal,
         modifier = Modifier.heightIn(min = 40.dp).pressSquish(press),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -375,7 +377,8 @@ private fun ProfileCard(user: AppUser, stats: CollectionStats?, syncActive: Bool
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(56.dp).clip(CircleShape).drawBehind { drawRect(holoBrush(size.width)) },
+                // A holo "cookie" (one of the playful Material 3 Expressive shapes).
+                Modifier.size(60.dp).clip(com.hybrid87sg.bindertracker.ui.components.CookieShape).drawBehind { drawRect(holoBrush(size.width)) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(R.drawable.ic_person), contentDescription = null, tint = AppColors.Black, modifier = Modifier.size(28.dp))
@@ -535,7 +538,7 @@ private fun ArtSwitch(title: String, explain: String, icon: Int, on: Boolean, on
         icon = icon,
         modifier = Modifier.toggleable(value = on, role = Role.Switch, onValueChange = onChange),
         // The whole row handles the tap, so the switch itself doesn't need to.
-        trailing = { Switch(checked = on, onCheckedChange = null) },
+        trailing = { com.hybrid87sg.bindertracker.ui.components.TickSwitch(checked = on, onCheckedChange = null) },
     )
 }
 
@@ -552,30 +555,13 @@ private fun megabytes(bytes: Long): String = when {
  */
 @Composable
 private fun ThemePicker(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(AppShapes.Pill).background(AppColors.Surface2).padding(4.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        ThemeMode.entries.forEach { mode ->
-            val isSelected = mode == selected
-            val press = remember { MutableInteractionSource() }
-            val fill by animateColorAsState(if (isSelected) AppColors.Accent else Color.Transparent, tween(Motion.Medium), label = "themeFill")
-            Surface(
-                selected = isSelected,
-                onClick = { onSelect(mode) },
-                interactionSource = press,
-                shape = AppShapes.Pill,
-                color = fill,
-                contentColor = if (isSelected) AppColors.White else AppColors.Muted,
-                shadowElevation = if (isSelected) 2.dp else 0.dp,
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp).pressSquish(press).semantics { role = Role.RadioButton },
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)) {
-                    Text(if (mode == ThemeMode.System) "Phone" else mode.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-            }
-        }
-    }
+    // A Material 3 Expressive button group: the chosen one widens into an accent pill.
+    val modes = ThemeMode.entries
+    com.hybrid87sg.bindertracker.ui.components.ButtonGroup(
+        options = modes.map { if (it == ThemeMode.System) "Phone" else it.label },
+        selected = modes.indexOf(selected),
+        onSelect = { onSelect(modes[it]) },
+    )
 }
 
 /** "Card back": which back face-down cards show. Opens the Card back screen. */

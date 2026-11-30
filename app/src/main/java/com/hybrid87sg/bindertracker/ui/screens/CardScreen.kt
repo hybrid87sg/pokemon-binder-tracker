@@ -481,7 +481,8 @@ private fun CardInfo(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(slideIn, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(card.name, style = MaterialTheme.typography.headlineMedium)
+            // The name as a big bold heading (Material 3 Expressive).
+            Text(card.name, style = MaterialTheme.typography.headlineLarge)
             Text(
                 listOfNotNull(card.setName, "#${card.number}", details?.rarity?.takeUnless { it.equals("None", ignoreCase = true) }).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
@@ -495,6 +496,11 @@ private fun CardInfo(
         pokedex()
 
 
+        // Market price in its own soft tinted panel, no outline.
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(AppColors.Surface2).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         Text("Market price", style = MaterialTheme.typography.titleLarge)
         when {
             failed -> Column {
@@ -515,6 +521,7 @@ private fun CardInfo(
                 if (ratesLoaded) RateNote(details.prices, rates)
             }
         }
+        }
         Text(
             "Market prices are what the card typically sells for on each marketplace, not a guaranteed sale.",
             style = MaterialTheme.typography.bodySmall,
@@ -526,8 +533,8 @@ private fun CardInfo(
 /** Opened from Missing cards: is it in the binder, and if not, where it goes. */
 @Composable
 private fun MissingBox(status: MissingStatus, onPutIn: (Checklist.Spot) -> Unit, onScanInto: (Checklist.Spot) -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    val box = Modifier.fillMaxWidth().clip(shape).background(AppColors.Group).padding(14.dp)
+    val shape = RoundedCornerShape(28.dp)
+    val box = Modifier.fillMaxWidth().clip(shape).background(AppColors.Tonal).padding(16.dp)
     val spot = status.spot
     when {
         status.owned -> Column(box, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -552,13 +559,8 @@ private fun MissingBox(status: MissingStatus, onPutIn: (Checklist.Spot) -> Unit,
             }
             if (status.canEdit) {
                 PrimaryButton(text = "Put it in", onClick = { onPutIn(spot) })
-                OutlinedButton(
-                    onClick = { onScanInto(spot) },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(percent = 50),
-                    border = BorderStroke(1.dp, AppColors.BorderStrong),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Ink),
-                ) { Text("Scan it in to check") }
+                // A soft second button instead of an outlined one.
+                com.hybrid87sg.bindertracker.ui.components.TonalButton("Scan it in to check", onClick = { onScanInto(spot) })
             }
         }
     }
@@ -591,7 +593,7 @@ private fun RateNote(prices: List<MarketPrice>, rates: SgdRates?) {
         text,
         style = MaterialTheme.typography.bodySmall,
         color = AppColors.Muted,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppColors.Surface2).padding(12.dp),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppColors.Group).padding(12.dp),
     )
 }
 
@@ -746,11 +748,10 @@ private const val DOUBLE_TAP_ZOOM = 2.5f
 
 @Composable
 private fun PriceTable(prices: List<MarketPrice>, rates: SgdRates?) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(AppColors.Group)) {
-        prices.groupBy { it.source }.entries.forEachIndexed { index, (source, rows) ->
-            if (index > 0) HorizontalDivider(color = AppColors.Border)
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Each marketplace is its own row in a group: 2dp gaps instead of divider lines.
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        prices.groupBy { it.source }.entries.forEachIndexed { _, (source, rows) ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(AppColors.Group).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(source, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     formatDate(rows.first().updated)?.let {
@@ -762,11 +763,11 @@ private fun PriceTable(prices: List<MarketPrice>, rates: SgdRates?) {
                         Text(price.variant, style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted, modifier = Modifier.weight(1f))
                         val sgd = rates?.convert(price.amount, price.currency)
                         if (sgd == null || price.currency == "SGD") {
-                            Text(formatMoney(price.amount, price.currency), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(formatMoney(price.amount, price.currency), fontSize = 22.sp, fontFamily = com.hybrid87sg.bindertracker.ui.theme.DisplayFont, fontWeight = FontWeight.Bold)
                         } else {
                             // S$ big, the original price small underneath.
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(formatMoney(sgd, "SGD"), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text(formatMoney(sgd, "SGD"), fontSize = 22.sp, fontFamily = com.hybrid87sg.bindertracker.ui.theme.DisplayFont, fontWeight = FontWeight.Bold)
                                 Text(formatMoney(price.amount, price.currency), style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
                             }
                         }

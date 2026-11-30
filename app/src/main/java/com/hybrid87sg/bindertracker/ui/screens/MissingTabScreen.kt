@@ -22,6 +22,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,7 +76,17 @@ fun MissingTabScreen(
     Column(Modifier.fillMaxSize().appBackground().statusBarsPadding()) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Eyebrow("Still to find")
-            Text("Missing", style = MaterialTheme.typography.headlineLarge)
+            Text("Missing", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 44.sp, lineHeight = 46.sp))
+            // One line that sums up everything still to find.
+            if (binders.isNotEmpty()) {
+                val toGo = binders.sumOf { it.progress.missing }
+                Text(
+                    if (toGo == 0) "Every binder is complete!"
+                    else "$toGo ${if (toGo == 1) "card" else "cards"} to go across ${binders.size} ${if (binders.size == 1) "binder" else "binders"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppColors.Muted,
+                )
+            }
         }
         if (binders.isEmpty()) {
             Text(
@@ -85,13 +98,15 @@ fun MissingTabScreen(
             return@Column
         }
         if (binders.size > 1) {
+            // The binders as one joined button group (Material 3 Expressive); it scrolls when long.
+            val count = binders.size + 1
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                item { Chip("All binders", selected = onlyId == null) { onlyId = null } }
-                items(binders, key = { it.binder.id }) { b ->
-                    Chip(b.binder.name, selected = onlyId == b.binder.id) { onlyId = b.binder.id }
+                item { Chip("All binders", selected = onlyId == null, index = 0, count = count) { onlyId = null } }
+                itemsIndexed(binders, key = { _, b -> b.binder.id }) { i, b ->
+                    Chip(b.binder.name, selected = onlyId == b.binder.id, index = i + 1, count = count) { onlyId = b.binder.id }
                 }
             }
         }
@@ -123,47 +138,57 @@ fun MissingTabScreen(
 @Composable
 private fun BinderHeading(b: BinderMissing, onOpenList: () -> Unit) {
     val have = b.progress.total - b.progress.missing
-    // A big rounded card: binder name, percent done, a foil progress bar. Tap anywhere for the full list.
+    // A big rounded card: a wavy progress ring in the binder's colour, its name and what's left.
+    // Tap anywhere for the full list.
     Column(
         Modifier.fillMaxWidth().padding(top = 10.dp)
-            .shadow(8.dp, RoundedCornerShape(24.dp), ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
-            .clip(RoundedCornerShape(24.dp)).background(AppColors.Surface)
+            .clip(RoundedCornerShape(28.dp)).background(AppColors.Group)
             .clickable(onClickLabel = "Open the full list", onClick = onOpenList)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(com.hybrid87sg.bindertracker.ui.components.colorFromHex(b.binder.colorHex)))
-            Spacer(Modifier.width(12.dp))
+            com.hybrid87sg.bindertracker.ui.components.WavyRing(
+                b.progress.fraction,
+                ringColour(com.hybrid87sg.bindertracker.ui.components.colorFromHex(b.binder.colorHex)),
+            )
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(b.binder.name, style = MaterialTheme.typography.titleLarge, color = AppColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("$have of ${b.progress.total} · ${b.progress.missing} to go", style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
             }
             Text(
-                "${(b.progress.fraction * 100).toInt()}%",
-                style = MaterialTheme.typography.headlineSmall,
-                color = AppColors.Ink,
+                "List",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = AppColors.OnTonal,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(AppColors.Tonal).padding(horizontal = 14.dp, vertical = 8.dp),
             )
-            Spacer(Modifier.width(4.dp))
-            com.hybrid87sg.bindertracker.ui.components.SmallIcon(com.hybrid87sg.bindertracker.R.drawable.ic_chevron_right, AppColors.Muted)
-        }
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(AppColors.Surface2)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(b.progress.fraction.coerceIn(0f, 1f)).clip(RoundedCornerShape(4.dp)).drawBehind { drawRect(holoBrush(size.width.coerceAtLeast(1f))) })
         }
     }
 }
 
+/** The binder's colour for its ring, nudged lighter in dark mode (or darker in light mode) if it would vanish. */
+private fun ringColour(c: Color): Color {
+    val lum = c.luminance()
+    return when {
+        AppColors.isDark && lum < 0.08f -> androidx.compose.ui.graphics.lerp(c, Color.White, 0.45f)
+        !AppColors.isDark && lum > 0.75f -> androidx.compose.ui.graphics.lerp(c, Color.Black, 0.35f)
+        else -> c
+    }
+}
+
 @Composable
-private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(50)
+private fun Chip(text: String, selected: Boolean, index: Int, count: Int, onClick: () -> Unit) {
+    val shape = com.hybrid87sg.bindertracker.ui.components.connectedShape(index, count, selected)
     Text(
         text,
         fontSize = 13.sp,
         fontWeight = FontWeight.Bold,
-        color = if (selected) AppColors.Paper else AppColors.Ink,
+        color = if (selected) AppColors.White else AppColors.OnTonal,
         maxLines = 1,
         modifier = Modifier.clip(shape)
-            .background(if (selected) AppColors.Ink else AppColors.Group)
+            .background(if (selected) AppColors.Accent else AppColors.Tonal)
             .clickable(onClick = onClick)
             .heightIn(min = 36.dp)
             .padding(horizontal = 14.dp, vertical = 9.dp),

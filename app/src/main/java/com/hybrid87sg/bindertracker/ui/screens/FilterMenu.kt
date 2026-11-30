@@ -11,6 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -89,15 +91,30 @@ import com.hybrid87sg.bindertracker.ui.theme.AppColors
 internal fun FilterIconButton(count: Int, open: Boolean, sorted: Boolean = false, onClick: () -> Unit) {
     val neon = BatchNeon
     val on = count > 0 || sorted
+    // Material 3 Expressive floating button: a rounded square whose corners tighten while
+    // pressed and round right off while its menu is open.
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        when { pressed -> 12.dp; open -> 28.dp; else -> 18.dp },
+        com.hybrid87sg.bindertracker.ui.components.expressiveSpring(), label = "filterCorner",
+    )
+    val shape = RoundedCornerShape(corner)
     Box(Modifier.size(FilterFabSize)) {
         Box(
             Modifier.matchParentSize()
                 // Floating: a deeper shadow than the page arrows, plus the neon glow when a filter is on.
-                .then(if (on) Modifier.drawBehind { drawCircle(neon.copy(alpha = 0.35f), radius = size.minDimension / 2 + 4f * density) } else Modifier)
-                .shadow(8.dp, CircleShape, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
-                .clip(CircleShape)
-                .background(if (on) neon else if (open) AppColors.Surface2 else AppColors.Group)
-                .clickable(role = Role.Button, onClick = onClick)
+                .then(if (on) Modifier.drawBehind {
+                    val grow = 4f * density
+                    drawRoundRect(
+                        neon.copy(alpha = 0.35f), topLeft = Offset(-grow, -grow), size = Size(size.width + 2 * grow, size.height + 2 * grow),
+                        cornerRadius = CornerRadius(corner.toPx() + grow),
+                    )
+                } else Modifier)
+                .shadow(8.dp, shape, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
+                .clip(shape)
+                .background(if (on) neon else if (open) AppColors.Accent else AppColors.Tonal)
+                .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
                 .semantics {
                     contentDescription = listOfNotNull(
                         "Filter",
@@ -109,7 +126,7 @@ internal fun FilterIconButton(count: Int, open: Boolean, sorted: Boolean = false
         ) {
             androidx.compose.material3.Icon(
                 androidx.compose.ui.res.painterResource(com.hybrid87sg.bindertracker.R.drawable.ic_filter),
-                contentDescription = null, tint = if (on) OnNeon else AppColors.Ink, modifier = Modifier.size(20.dp),
+                contentDescription = null, tint = if (on) OnNeon else if (open) AppColors.White else AppColors.OnTonal, modifier = Modifier.size(22.dp),
             )
         }
         if (on) {

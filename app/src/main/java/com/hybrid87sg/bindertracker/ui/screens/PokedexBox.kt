@@ -28,6 +28,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -62,11 +64,12 @@ fun PokedexBox(
     ownedNames: Set<String>,
     onRetry: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(28.dp)
     val info = slot.info
     val expanded = alwaysOpen || open
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(AppColors.Group).animateContentSize().padding(14.dp),
+        // A soft accent-tinted panel (Material 3 Expressive), no outline.
+        Modifier.fillMaxWidth().clip(shape).background(AppColors.Tonal).animateContentSize().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Header: "#0025  Pokédex" (or the one-line summary when closed).
@@ -77,15 +80,22 @@ fun PokedexBox(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                "#" + slot.dexId.toString().padStart(4, '0'),
-                style = MaterialTheme.typography.labelLarge, color = AppColors.Muted, fontWeight = FontWeight.Bold,
-            )
+            // The Pokédex number in a "cookie" badge, one of the playful expressive shapes.
+            Box(
+                Modifier.size(48.dp).clip(com.hybrid87sg.bindertracker.ui.components.CookieShape).background(AppColors.Accent)
+                    .semantics { contentDescription = "Pokédex number ${slot.dexId}" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "#${slot.dexId}",
+                    style = MaterialTheme.typography.labelMedium, color = AppColors.White, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                )
+            }
             val title = when {
                 expanded || info == null -> "Pokédex"
                 else -> listOfNotNull(info.genus, info.types.joinToString(" / ").ifEmpty { null }).joinToString(" · ").ifEmpty { info.name }
             }
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink, modifier = Modifier.weight(1f), maxLines = 1)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.OnTonal, modifier = Modifier.weight(1f), maxLines = 1)
             if (!alwaysOpen) {
                 val turn by animateFloatAsState(if (open) 0f else -90f, label = "dexChevron")
                 Box(Modifier.size(28.dp).clip(CircleShape).background(AppColors.Surface), contentAlignment = Alignment.Center) {

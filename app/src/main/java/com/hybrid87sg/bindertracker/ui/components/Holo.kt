@@ -65,17 +65,12 @@ fun StatTile(value: String, label: String, modifier: Modifier = Modifier, foil: 
     }
 }
 
-/** A rounded progress bar filled with foil. It grows from empty when first shown, and slides when [fraction] changes. */
+/**
+ * A progress line filled with foil. Since the Material 3 Expressive refresh it
+ * wiggles where it's filled (see [WavyProgress]). It grows from empty when
+ * first shown, and slides when [fraction] changes.
+ */
 @Composable
 fun HoloBar(fraction: Float, modifier: Modifier = Modifier) {
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(fraction) { anim.animateTo(fraction.coerceIn(0f, 1f), tween(Motion.Long, easing = Motion.Ease)) }
-    val value = anim.value
-    Box(modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(5.dp)).background(AppColors.Surface2)) {
-        Box(
-            Modifier.fillMaxHeight().fillMaxWidth(value.coerceIn(0f, 1f))
-                .clip(RoundedCornerShape(5.dp))
-                .drawBehind { drawRect(holoBrush(size.width.coerceAtLeast(1f))) },
-        )
-    }
+    WavyProgress(fraction, modifier)
 }
