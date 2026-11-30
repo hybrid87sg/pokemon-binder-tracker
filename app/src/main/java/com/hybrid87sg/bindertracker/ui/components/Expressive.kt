@@ -7,7 +7,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -67,8 +69,11 @@ import kotlin.math.sin
  * change when pressed.
  */
 
-/** The springy feel used by the expressive pieces: overshoots a little, then settles. */
-fun <T> expressiveSpring() = spring<T>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow)
+/**
+ * The springy feel used by the expressive pieces: settles quickly with only a
+ * hint of bounce. (A softer, bouncier spring made things feel slow and wobbly.)
+ */
+fun <T> expressiveSpring() = spring<T>(dampingRatio = 0.85f, stiffness = 900f)
 
 /**
  * A pill whose corners get less round while a finger is on it, then spring
@@ -85,6 +90,10 @@ fun morphingPill(press: InteractionSource, pressedPercent: Int = 28): Shape {
  * A progress line that wiggles where it is filled and is flat where it isn't,
  * like the Material 3 Expressive progress bar. Grows from empty when first shown.
  * [brush] paints the filled part (null = the foil rainbow).
+ *
+ * Kept light so it never slows other animations: the wave is worked out once
+ * (only again if the size changes), and the growing only redraws the line,
+ * it doesn't rebuild the screen around it.
  */
 @Composable
 fun WavyProgress(
@@ -95,33 +104,47 @@ fun WavyProgress(
     thickness: Dp = 4.dp,
     animate: Boolean = true,
 ) {
-    val anim = remember { Animatable(if (animate) 0f else fraction.coerceIn(0f, 1f)) }
-    if (animate) LaunchedEffect(fraction) { anim.animateTo(fraction.coerceIn(0f, 1f), tween(Motion.Long, easing = Motion.Ease)) }
-    val shown = if (animate) anim.value else fraction.coerceIn(0f, 1f)
-    Canvas(modifier.fillMaxWidth().height(thickness * 2.5f)) {
-        val stroke = thickness.toPx()
-        val amp = size.height / 2 - stroke / 2
-        val wave = 14.dp.toPx()
-        val start = stroke / 2
-        val end = size.width - stroke / 2
-        val split = start + (end - start) * shown
-        val gap = if (shown in 0.001f..0.999f) 6.dp.toPx() else 0f
-        // The flat, empty part.
-        if (split + gap < end) {
-            drawLine(track, Offset(split + gap, size.height / 2), Offset(end, size.height / 2), stroke, StrokeCap.Round)
-        }
-        // The wiggly, filled part.
-        if (shown > 0.001f) {
-            val path = Path()
-            var x = start
-            path.moveTo(x, size.height / 2)
-            while (x < split) {
-                x = min(x + 1.5f, split)
-                path.lineTo(x, size.height / 2 + amp * sin(2 * PI * (x - start) / wave).toFloat())
-            }
-            drawPath(path, brush ?: holoBrush(size.width), style = Stroke(stroke, cap = StrokeCap.Round))
-        }
+    val target = fraction.coerceIn(0f, 1f)
+    val anim = remember { Animatable(if (animate) 0f else target) }
+    LaunchedEffect(target, animate) {
+        if (animate) anim.animateTo(target, tween(Motion.Long, easing = Motion.Ease)) else anim.snapTo(target)
     }
+    Spacer(
+        modifier.fillMaxWidth().height(thickness * 2.5f).drawWithCache {
+            val stroke = thickness.toPx()
+            val mid = size.height / 2
+            val amp = mid - stroke / 2
+            val wave = 14.dp.toPx()
+            val start = stroke / 2
+            val end = size.width - stroke / 2
+            // The whole wave, start to end, built once for this size.
+            val wavePath = Path().apply {
+                moveTo(start, mid)
+                var x = start
+                while (x < end) {
+                    x = min(x + 3f, end)
+                    lineTo(x, mid + amp * sin(2 * PI * (x - start) / wave).toFloat())
+                }
+            }
+            val measure = PathMeasure().apply { setPath(wavePath, false) }
+            val fill = brush ?: holoBrush(size.width)
+            val style = Stroke(stroke, cap = StrokeCap.Round)
+            val part = Path()
+            onDrawBehind {
+                val shown = anim.value
+                val split = start + (end - start) * shown
+                val gap = if (shown in 0.001f..0.999f) 6.dp.toPx() else 0f
+                // The flat, empty part.
+                if (split + gap < end) drawLine(track, Offset(split + gap, mid), Offset(end, mid), stroke, StrokeCap.Round)
+                // The wiggly, filled part: just the first piece of the ready-made wave.
+                if (shown > 0.001f) {
+                    part.reset()
+                    measure.getSegment(0f, measure.length * shown, part, true)
+                    drawPath(part, fill, style = style)
+                }
+            }
+        },
+    )
 }
 
 /**
@@ -130,32 +153,47 @@ fun WavyProgress(
  */
 @Composable
 fun WavyRing(fraction: Float, color: Color, modifier: Modifier = Modifier, size: Dp = 56.dp) {
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(fraction) { anim.animateTo(fraction.coerceIn(0f, 1f), tween(Motion.Long, easing = Motion.Ease)) }
+    val target = fraction.coerceIn(0f, 1f)
+    // Starts full (no grow-in): in a scrolling list it would otherwise replay every
+    // time it scrolls back into view. It still slides when [fraction] changes.
+    val anim = remember { Animatable(target) }
+    LaunchedEffect(target) { anim.animateTo(target, tween(Motion.Long, easing = Motion.Ease)) }
     val track = AppColors.Surface2
-    Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(size)) {
+    Box(
+        modifier.size(size).drawWithCache {
             val stroke = 4.5.dp.toPx()
             val amp = 1.6.dp.toPx()
             val r = this.size.minDimension / 2 - stroke / 2 - amp
             val c = Offset(this.size.width / 2, this.size.height / 2)
-            drawCircle(track, r, c, style = Stroke(stroke))
-            val sweep = 360f * anim.value
-            if (sweep > 0.5f) {
-                val path = Path()
+            // The whole wavy circle, built once for this size.
+            val ring = Path().apply {
                 var a = 0f
-                while (a <= sweep) {
+                while (a <= 360f) {
                     val t = Math.toRadians((a - 90f).toDouble())
                     val rr = r + amp * sin(Math.toRadians(a * 10.0)).toFloat()
-                    val p = Offset(c.x + rr * cos(t).toFloat(), c.y + rr * sin(t).toFloat())
-                    if (a == 0f) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-                    a += 2f
+                    val x = c.x + rr * cos(t).toFloat()
+                    val y = c.y + rr * sin(t).toFloat()
+                    if (a == 0f) moveTo(x, y) else lineTo(x, y)
+                    a += 3f
                 }
-                drawPath(path, SolidColor(color), style = Stroke(stroke, cap = StrokeCap.Round))
             }
-        }
+            val measure = PathMeasure().apply { setPath(ring, false) }
+            val style = Stroke(stroke, cap = StrokeCap.Round)
+            val paint = SolidColor(color)
+            val part = Path()
+            onDrawBehind {
+                drawCircle(track, r, c, style = Stroke(stroke))
+                if (anim.value > 0.002f) {
+                    part.reset()
+                    measure.getSegment(0f, measure.length * anim.value, part, true)
+                    drawPath(part, paint, style = style)
+                }
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
-            "${(fraction.coerceIn(0f, 1f) * 100).toInt()}%",
+            "${(target * 100).toInt()}%",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.ExtraBold,
             color = AppColors.Ink,
@@ -205,8 +243,7 @@ fun connectedShape(index: Int, count: Int, selected: Boolean): Shape {
 
 /**
  * A Material 3 Expressive button group: a few choices joined in one row.
- * The chosen one fills with the accent colour, turns into a pill and gets a
- * little wider with a springy bounce.
+ * The chosen one fills with the accent colour and turns into a pill.
  */
 @Composable
 fun ButtonGroup(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
@@ -214,9 +251,8 @@ fun ButtonGroup(options: List<String>, selected: Int, onSelect: (Int) -> Unit, m
         options.forEachIndexed { i, label ->
             val on = i == selected
             val press = remember { MutableInteractionSource() }
-            val weight by animateFloatAsState(if (on) 1.2f else 1f, expressiveSpring(), label = "groupWeight")
             Box(
-                Modifier.weight(weight)
+                Modifier.weight(1f)
                     .heightIn(min = 44.dp)
                     .pressSquish(press)
                     .clip(connectedShape(i, options.size, on))
