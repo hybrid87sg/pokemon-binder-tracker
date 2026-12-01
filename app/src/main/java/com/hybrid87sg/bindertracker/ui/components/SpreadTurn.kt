@@ -1,8 +1,5 @@
 package com.hybrid87sg.bindertracker.ui.components
 
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.RectF
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -36,11 +33,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,8 +49,6 @@ import com.hybrid87sg.bindertracker.ui.theme.AppColors
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.min
-import kotlin.math.sin
 
 /*
  * The open binder, for big screens such as an unfolded phone: two sheets side
@@ -95,6 +88,8 @@ fun SpreadTurnStage(
     modifier: Modifier = Modifier,
     // The colour of a sheet's back while it turns (the binder page's own colour).
     sheetColor: Color = AppColors.Surface,
+    // Pockets across a sheet: a turning sheet bends at the gaps between them.
+    columns: Int = 3,
     // A sheet that has to stay alive although it was turned away: the page a
     // card is being dragged from (its finger is still being followed there).
     // Given as (which, side), like [sheet]; it is kept out of sight.
@@ -280,7 +275,7 @@ fun SpreadTurnStage(
                     drawSpineRings()
                 } else {
                     withTransform({ if (d < 0) scale(-1f, 1f, pivot = Offset(size.width / 2f, size.height / 2f)) }) {
-                        drawSpreadCurl(front, backPicture, state.progress, width, gap, mirrored = d < 0, sheetColor = sheetColor)
+                        drawSpreadCurl(front, backPicture, state.progress, width, gap, columns, mirrored = d < 0, sheetColor = sheetColor)
                     }
                 }
             }
@@ -349,11 +344,12 @@ private fun DrawScope.drawSpineRings(alpha: Float = 1f) {
 }
 
 /**
- * Draws the right sheet (hinged at the spine) curling over to the left, with
- * [back] printed on its reverse. When [mirrored], the caller has flipped the
- * canvas so the left sheet can curl to the right with the same maths; the
- * pictures are then read from the other side so they still come out the right
- * way round. [progress] 0 = flat, 1 = lying exactly on the other page.
+ * Draws the right sheet (hinged at the spine) turning over to the left, bending
+ * at the gaps between its pocket columns, with [back] printed on its reverse.
+ * When [mirrored], the caller has flipped the canvas so the left sheet can turn
+ * to the right with the same maths; the pictures are then read from the other
+ * side so they still come out the right way round. [progress] 0 = flat,
+ * 1 = lying exactly on the other page.
  */
 private fun DrawScope.drawSpreadCurl(
     front: ImageBitmap,
@@ -361,93 +357,36 @@ private fun DrawScope.drawSpreadCurl(
     progress: Float,
     width: Float,
     gap: Float,
+    columns: Int,
     mirrored: Boolean,
     sheetColor: Color,
 ) {
     val height = size.height
     val hinge = width + gap
-    // The roll tightens as the sheet comes down, so it lands flat.
-    val radius = 20.dp.toPx() * (1f - 0.75f * progress)
-    val roll = PI.toFloat() * radius
-    // Where the fold ends up so the turned sheet lies exactly on the other page.
-    val endFold = -(gap + roll) / 2f
-    val fold = width - progress * (width - endFold)
     val camera = size.width * 4f
     val cx = size.width / 2f
     val cy = height / 2f
-    fun project(x: Float, y: Float, z: Float): Offset {
-        val scale = camera / (camera - z)
-        return Offset(cx + (hinge + x - cx) * scale, cy + (y - cy) * scale)
-    }
-
-    // Soft shadow on the page underneath, just past the roll.
-    val edge = fold + radius
-    val strength = min(1f, min(progress * 6f, (1f - progress) * 6f)).coerceAtLeast(0f)
-    if (strength > 0f && edge < width && edge > 0f) {
-        val shadowWidth = 40.dp.toPx()
-        drawRect(
-            brush = Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.35f * strength), Color.Transparent), startX = hinge + edge, endX = hinge + edge + shadowWidth),
-            topLeft = Offset(hinge + edge, 0f),
-            size = Size(min(shadowWidth, width - edge), height),
-        )
-    }
-
-    val frontBitmap = front.asAndroidBitmap()
-    val backBitmap = back?.asAndroidBitmap()
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    val matrix = Matrix()
-    val cuts = PageCurl.cuts(width, fold, radius)
-    // Two passes: first the part of the sheet still lying flat, then the rings,
-    // then the part lifted off the page, so the turning page passes over the rings.
-    for (pass in 0..1) {
-    if (pass == 1) drawSpineRings()
-    drawIntoCanvas { c ->
-        val canvas = c.nativeCanvas
-        for (i in 0 until cuts.size - 1) {
-            val s0 = cuts[i]
-            val s1 = cuts[i + 1]
-            if (s1 - s0 < 0.5f) continue
-            if ((s1 > fold + 0.01f) != (pass == 1)) continue
-            val (x0, z0) = PageCurl.position(s0, fold, radius)
-            val (x1, z1) = PageCurl.position(s1, fold, radius)
-            val a0 = project(x0, 0f, z0)
-            val a1 = project(x1, 0f, z1)
-            val b1 = project(x1, height, z1)
-            val b0 = project(x0, height, z0)
-            val dst = floatArrayOf(a0.x, a0.y, a1.x, a1.y, b1.x, b1.y, b0.x, b0.y)
-            val mid = PageCurl.angle((s0 + s1) / 2f, fold, radius)
-            val onFront = mid < PI / 2
-            // A sheet hinged on its left reads point s at x = s; one hinged on
-            // its right reads it at x = width - s. The front is hinged on the
-            // left and the back on the right (swapped when mirrored).
-            val hingedLeft = onFront != mirrored
-            val u0 = if (hingedLeft) s0 else width - s0
-            val u1 = if (hingedLeft) s1 else width - s1
-            matrix.setPolyToPoly(floatArrayOf(u0, 0f, u1, 0f, u1, height, u0, height), 0, dst, 0, 4)
-            val clip = RectF(min(u0, u1) - 0.6f, 0f, maxOf(u0, u1) + 0.6f, height)
-            canvas.save()
-            canvas.concat(matrix)
-            canvas.clipRect(clip)
-            val bitmap = if (onFront) frontBitmap else backBitmap
-            if (bitmap != null) {
-                canvas.drawBitmap(bitmap, 0f, 0f, paint)
-            } else {
-                fill.color = sheetColor.toArgb()
-                canvas.drawRect(clip, fill)
-            }
-            // Darker where the sheet is tilted away from the light.
-            val shade = sin(mid) * if (onFront) 0.42f else 0.3f
-            if (shade > 0.01f) {
-                fill.color = Color.Black.copy(alpha = shade).toArgb()
-                canvas.drawRect(clip, fill)
-            }
-            canvas.restore()
-        }
-    }
-    }
-    // As the page lands on the other side, the rings come back over it (as they
-    // are on a page lying still), so nothing jumps when the turn ends.
-    val settle = ((progress - 0.85f) / 0.15f).coerceIn(0f, 1f)
+    drawBentSheet(
+        front = front.asAndroidBitmap(),
+        back = back?.asAndroidBitmap(),
+        backColor = sheetColor,
+        progress = progress,
+        width = width,
+        columns = columns,
+        // The sheet swings round the middle of the spine, so it lands exactly on the other page.
+        tab = gap / 2f,
+        mirrored = mirrored,
+        project = { x, y, z ->
+            val scale = camera / (camera - z)
+            Offset(cx + (hinge + x - cx) * scale, cy + (y - cy) * scale)
+        },
+        rings = { drawSpineRings() },
+    )
+    // Once the whole sheet has landed on the other side, the rings come back over
+    // it (as they are on a page lying still), so nothing jumps when the turn ends.
+    // Not before: the rings must never show in front of a page still turning.
+    val panels = PageBend.hinges(width, columns, 26.dp.toPx(), 10.dp.toPx(), 8.dp.toPx()).size - 1
+    val lowest = PageBend.angles(progress, panels).min() / PI.toFloat()
+    val settle = ((lowest - 0.94f) / 0.06f).coerceIn(0f, 1f)
     if (settle > 0f) drawSpineRings(settle)
 }

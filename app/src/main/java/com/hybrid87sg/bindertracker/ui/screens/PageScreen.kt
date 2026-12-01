@@ -1080,6 +1080,7 @@ fun PageScreen(
                     keyOf = { which, side -> pageAt(leftIndex + which * 2 + side) ?: "end:$which:$side" },
                     coverColor = coverColor ?: AppColors.CardBack,
                     sheetColor = pattern.pageColor(),
+                    columns = columns.coerceAtLeast(1),
                     // The page the card is being dragged from stays alive (out of sight) if it's turned away.
                     keep = if (dragSpread != null && here >= 0) Pair(Math.floorDiv(here - leftIndex, 2), here % 2) else null,
                     edgeGlow = when {
