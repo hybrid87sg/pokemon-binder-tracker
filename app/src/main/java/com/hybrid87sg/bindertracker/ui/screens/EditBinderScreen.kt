@@ -35,6 +35,16 @@ import com.hybrid87sg.bindertracker.data.Binder
 import com.hybrid87sg.bindertracker.data.BinderResize
 import com.hybrid87sg.bindertracker.data.BinderSize
 import android.net.Uri
+import com.hybrid87sg.bindertracker.ui.theme.appBackground
+import com.hybrid87sg.bindertracker.ui.components.PrimaryButton
+import com.hybrid87sg.bindertracker.ui.components.BottomBar
+import com.hybrid87sg.bindertracker.ui.components.BackButton
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import com.hybrid87sg.bindertracker.ui.theme.PagePattern
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -83,10 +93,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Change an existing binder's name, spine colour and size.
+ * Change an existing binder's name, spine colour, size, cover, collected
+ * expansions and page pattern. Opened from Me > Your binders.
  *
  * It's the same form as "New binder", filled in with the binder's current
- * choices. [filledPositions] lists the pocket numbers that hold a card
+ * choices, plus the Page pattern section and Delete binder at the bottom.
+ * Someone with a view-only binder gets just the Page pattern (it's theirs,
+ * on their phone) and Leave binder. [filledPositions] lists the pocket numbers that hold a card
  * (across every page), so we can warn before a smaller size moves cards.
  */
 @Composable
@@ -106,7 +119,30 @@ fun EditBinderScreen(
     onSaveCover: (path: String?, placement: CoverPlacement) -> Unit = { _, _ -> },
     // Throws away a picked photo that wasn't saved.
     discardCoverDraft: (String?) -> Unit = {},
+    // This binder's page pattern on this phone, and where to save a changed one.
+    initialPattern: PagePattern = PagePattern(),
+    onSavePattern: (PagePattern) -> Unit = {},
+    // Deletes the binder (owner) or leaves it (shared with you). Asks first.
+    onDelete: () -> Unit = {},
 ) {
+    var pattern by remember { mutableStateOf(initialPattern) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    if (confirmDelete) {
+        DeleteBinderDialog(binder, onDismiss = { confirmDelete = false }, onConfirm = { confirmDelete = false; onDelete() })
+    }
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp >= 600 && it.screenHeightDp >= 480 }
+    if (!binder.canEdit) {
+        PatternOnlyScreen(
+            binder = binder,
+            pattern = pattern,
+            onChange = { pattern = it },
+            wide = wide,
+            onCancel = onCancel,
+            onSave = { onSavePattern(pattern); onCancel() },
+            onLeave = { confirmDelete = true },
+        )
+        return
+    }
     // The cover picture being edited: nothing is kept until "Save changes".
     var coverPath by rememberSaveable { mutableStateOf(cover?.path) }
     var coverX by rememberSaveable { mutableStateOf(cover?.placement?.x ?: 0.5f) }
@@ -140,6 +176,11 @@ fun EditBinderScreen(
         onCancel()
     }
     var collecting by rememberSaveable { mutableStateOf(binder.followedSetIds) }
+    // The live page preview (inside the Page pattern section folded, on the right unfolded).
+    val preview: @Composable (Int, Int, String) -> Unit = { cols, rows, hex ->
+        PagePatternPreview(pattern, cols, rows, colorFromHex(hex))
+    }
+    val inlinePreview: @Composable () -> Unit = { preview(binder.columns, binder.rows, binder.colorHex) }
     var secret by rememberSaveable { mutableStateOf(binder.countSecretRares) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     BinderForm(
@@ -151,8 +192,10 @@ fun EditBinderScreen(
         onCancel = leave,
         onSave = { name, colorHex, size ->
             if (coverChanged) onSaveCover(coverPath, CoverPlacement(coverX, coverY, coverZoom))
+            if (pattern != initialPattern) onSavePattern(pattern)
             onSave(name, colorHex, size, collecting, secret)
         },
+        side = if (wide) preview else null,
         sizeNote = { size -> SizeChangeNote(binder, size, pageCount, filledPositions) },
         extra = {
             CoverSection(
@@ -177,6 +220,12 @@ fun EditBinderScreen(
                 onAdd = { choosing = true },
                 onSecret = { secret = it },
             )
+            PagePatternSection(
+                pattern = pattern,
+                onChange = { pattern = it },
+                preview = if (wide) null else inlinePreview,
+            )
+            DeleteBinderButton(binder) { confirmDelete = true }
         },
     )
     val shown = picture
@@ -488,5 +537,67 @@ private fun CoverAdjustSheet(
             }
             Spacer(Modifier.height(4.dp))
         }
+    }
+}
+
+/** "Delete binder" (owner) or "Leave binder", in red at the very bottom of Edit binder. */
+@Composable
+private fun DeleteBinderButton(binder: Binder, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        androidx.compose.material3.TextButton(onClick = onClick) {
+            Text(
+                if (binder.isOwner) "Delete binder" else "Leave binder",
+                color = AppColors.Danger,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
+
+/**
+ * Edit binder for a view-only binder: only the owner can change its name, colour
+ * and size, but the page pattern is yours (it's kept on this phone).
+ */
+@Composable
+private fun PatternOnlyScreen(
+    binder: Binder,
+    pattern: PagePattern,
+    onChange: (PagePattern) -> Unit,
+    wide: Boolean,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    onLeave: () -> Unit,
+) {
+    val preview: @Composable () -> Unit = { PagePatternPreview(pattern, binder.columns, binder.rows, colorFromHex(binder.colorHex)) }
+    Column(
+        Modifier.fillMaxSize().appBackground().statusBarsPadding().navigationBarsPadding(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BackButton("Cancel", onCancel)
+            Spacer(Modifier.weight(1f))
+            Text("Edit binder", style = MaterialTheme.typography.titleLarge)
+        }
+        Row(Modifier.weight(1f)) {
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Text(binder.name, style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "${binder.name} is view only, so only ${binder.ownerName ?: "the owner"} can change its name, colour and size. Your page pattern is just for you.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppColors.Muted,
+                )
+                PagePatternSection(pattern = pattern, onChange = onChange, preview = if (wide) null else preview)
+                DeleteBinderButton(binder, onLeave)
+            }
+            if (wide) {
+                Box(Modifier.weight(1f).fillMaxHeight().padding(20.dp), contentAlignment = Alignment.Center) { preview() }
+            }
+        }
+        BottomBar { PrimaryButton(text = "Save changes", onClick = onSave) }
     }
 }

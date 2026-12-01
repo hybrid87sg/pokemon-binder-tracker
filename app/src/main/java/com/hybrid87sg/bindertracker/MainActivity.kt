@@ -37,6 +37,8 @@ import com.hybrid87sg.bindertracker.ui.components.CardFlight
 import com.hybrid87sg.bindertracker.ui.components.LocalScreenAnimationScope
 import com.hybrid87sg.bindertracker.ui.components.LocalSharedTransitionScope
 import com.hybrid87sg.bindertracker.ui.screens.GlossaryPopup
+import androidx.compose.ui.platform.LocalContext
+import com.hybrid87sg.bindertracker.ui.theme.PagePatternSetting
 import com.hybrid87sg.bindertracker.ui.screens.BrowseItem
 import com.hybrid87sg.bindertracker.ui.screens.CardBrowse
 import com.hybrid87sg.bindertracker.ui.screens.missingStatus
@@ -399,6 +401,8 @@ private fun App(
                 onOpenAccount = null,
                 onSearch = null,
                 onJoin = if (current.isLocalOnly || !vm.auth.isFirebaseConfigured) null else { { nav.navigate("join") } },
+                // Under Scan in the QR button's menu: pick one of your binders to invite friends to.
+                onShare = { nav.navigate("share/${it.id}") },
             )
         }
         composable("new") {
@@ -467,8 +471,10 @@ private fun App(
         }
 
         // ---- Card index ----
-        // Edit binder: change name, colour and size. Opened from the pencil on a binder.
+        // Edit binder: name, colour, size, cover, collecting and the page pattern.
+        // Opened from Me > Your binders (or by holding a binder on the shelf).
         composable("edit/{id}") { entry ->
+            val context = LocalContext.current
             val id = entry.arguments?.getString("id").orEmpty()
             val binder by remember(id) { vm.binder(id) }.collectAsStateWithLifecycle(initialValue = null)
             val pages by remember(id) { vm.pages(id) }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -485,6 +491,12 @@ private fun App(
                     importCover = vm::importCover,
                     onSaveCover = { path, placement -> vm.setCover(b.id, path, placement) },
                     discardCoverDraft = vm::discardCoverDraft,
+                    initialPattern = PagePatternSetting.of(b.id),
+                    onSavePattern = { PagePatternSetting.save(context, b.id, it) },
+                    onDelete = {
+                        vm.deleteBinder(b)
+                        nav.popBackStack()
+                    },
                     onSave = { name, colorHex, size, collecting, secret ->
                         vm.updateBinder(b, name, colorHex, size, collecting, secret)
                         nav.popBackStack()
@@ -739,15 +751,8 @@ private fun App(
                             collectingLabel = b.followedSetIds.joinToString(" + ") { sid -> expansions.firstOrNull { it.id == sid }?.name ?: sid },
                             onDismiss = { showGlossary = false },
                             onJump = { id -> showGlossary = false; pageId = id },
-                            onShare = { showGlossary = false; nav.navigate("share/${b.id}") },
-                            onEdit = { showGlossary = false; nav.navigate("edit/${b.id}") },
                             onAddPages = { count -> vm.addPages(b, count) },
                             onOpenMissing = { showGlossary = false; nav.navigate("missing/${b.id}") },
-                            onDelete = {
-                                showGlossary = false
-                                vm.deleteBinder(b)
-                                backToShelf()
-                            },
                         )
                     }
                     }
@@ -855,6 +860,9 @@ private fun App(
                 onArtOnMobileData = vm::setArtOnMobileData,
                 onDownloadArtAgain = vm::downloadArtAgain,
                 onOpenCardBack = { nav.navigate("card-back") },
+                // Me > Your binders: tap one to edit it (and its page pattern).
+                binders = binders,
+                onEditBinder = { nav.navigate("edit/${it.id}") },
                 updates = updates,
                 onInstallUpdate = vm::installUpdate,
                 onAutoUpdate = vm::setAutoUpdate,

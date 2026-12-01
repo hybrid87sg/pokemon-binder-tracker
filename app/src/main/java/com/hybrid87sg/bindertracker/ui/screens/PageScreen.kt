@@ -256,7 +256,6 @@ fun PageScreen(
     var showTips by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     // The "Go to page" panel, opened by tapping the page number.
-    var jumping by remember { mutableStateOf(false) }
     // Batch edit: what's ticked, the slots picked to move into, and the undo history.
     // (The screen stays while pages turn, so ticks on several pages are kept.)
     val batch = remember { BatchEdit() }
@@ -284,22 +283,9 @@ fun PageScreen(
         sort = s
         landingBinderId?.let { sortPrefs.set(it, s) }
     }
-    // Page pattern (the paintbrush): the Poké Balls on this binder's pages. The editor sits
-    // under the page (folded) or pushes in from the right (unfolded), and the page changes live.
+    // Page pattern: the Poké Balls on this binder's pages (changed in Me > Your binders > Edit binder).
     // Kept per binder, on this phone only.
-    val patternContext = androidx.compose.ui.platform.LocalContext.current
-    var patternOpen by rememberSaveable { mutableStateOf(false) }
     val pattern = PagePatternSetting.of(landingBinderId)
-    fun closePattern() {
-        patternOpen = false
-        landingBinderId?.let { PagePatternSetting.save(patternContext, it, PagePatternSetting.of(it)) }
-    }
-    androidx.activity.compose.BackHandler(enabled = patternOpen) { closePattern() }
-    val patternIn by animateFloatAsState(
-        if (patternOpen) 1f else 0f,
-        tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-        label = "pattern",
-    )
     LaunchedEffect(openPosition, pockets) {
         val pocket = openPosition?.let { p -> pockets.firstOrNull { it.position == p } } ?: return@LaunchedEffect
         selected = pocket
@@ -371,9 +357,8 @@ fun PageScreen(
     val here = pageIds.indexOf(pageId)
     val wideScreen = config.screenWidthDp >= 600 && config.screenHeightDp >= 480
     // (While Page pattern is open on an unfolded phone, just the page you're on shows, on the left.)
-    val open = wideScreen && here >= 0 && !patternOpen
+    val open = wideScreen && here >= 0
     // The Page pattern panel: the right half when unfolded, the bottom of the screen when folded.
-    val patternPanel = if (wideScreen) (config.screenWidthDp / 2).dp else minOf(config.screenHeightDp.dp * 0.58f, 480.dp)
 
     // Note where this page's cards sit on the screen once it has settled, so the
     // 3D binder on the shelf can open with its cards in exactly these spots and
@@ -401,10 +386,9 @@ fun PageScreen(
         (spreadPockets[id] ?: pageCards[id].orEmpty()).map { Triple(it.cardId, it.isEmpty, it.position) } to
             ghosts[id].orEmpty().mapValues { it.value.id }
     } else null
-    LaunchedEffect(pageId, columns, rows, config.screenWidthDp, config.screenHeightDp, open, editing, pageLook, pageGhostLook, secondPageLook, filter.active, patternOpen, pattern) {
+    LaunchedEffect(pageId, columns, rows, config.screenWidthDp, config.screenHeightDp, open, editing, pageLook, pageGhostLook, secondPageLook, filter.active, pattern) {
         if (open && pageId != pageIds.firstOrNull()) return@LaunchedEffect
         // Not while Page pattern is open: the page is squeezed (or alone) beside the editor.
-        if (patternOpen) return@LaunchedEffect
         // Not while a filter is on: the page is dimmed or swapped for results. (Clearing it takes the picture.)
         if (filter.active) return@LaunchedEffect
         lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
@@ -417,7 +401,7 @@ fun PageScreen(
         for (attempt in 0 until 30) {
             if (attempt > 0) delay(300)
             // (Not while editing: the Delete page bar makes the page smaller.)
-            if (editing || patternOpen || turnState.direction != 0 || drag.origin != null || landingPockets.size != count) continue
+            if (editing || turnState.direction != 0 || drag.origin != null || landingPockets.size != count) continue
             val screen = drag.screen?.takeIf { it.isAttached } ?: continue
             val o = screen.localToWindow(Offset.Zero)
             val cards = (0 until count).map { drag.cardRects[it] }
@@ -953,8 +937,6 @@ fun PageScreen(
     Box(Modifier.fillMaxSize().windowBackground().onGloballyPositioned { drag.screen = it }) {
     Column(
         Modifier.fillMaxSize()
-            // Room for Page pattern: the page moves over (unfolded) or up (folded) as it comes in.
-            .padding(end = if (wideScreen) patternPanel * patternIn else 0.dp, bottom = if (!wideScreen) patternPanel * patternIn else 0.dp)
             .statusBarsPadding(),
     ) {
         if (editing) {
@@ -990,8 +972,6 @@ fun PageScreen(
                 Box(Modifier.weight(1f)) { BackButton(binderName, onBack, maxLines = 1) }
                 // (Filter lives at the bottom right now, next to the page's right arrow.)
                 // The tips used to sit under the page as fine print (and made the page scroll).
-                // Page pattern: the Poké Balls on this binder's pages.
-                if (landingBinderId != null) PatternButton { filterOpen = false; patternOpen = true }
                 TipsButton { showTips = true }
                 // Batch edit (and deleting the page) lives behind Edit, with Done to leave.
                 if (canEdit) {
@@ -1187,8 +1167,7 @@ fun PageScreen(
         }
         }
 
-        // (Folded with Page pattern open, the page gets all the room above the editor.)
-        if (!(patternOpen && !wideScreen)) {
+        run {
         // How full the page is, just above the page navigation (under the binder).
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1241,7 +1220,7 @@ fun PageScreen(
                     open = open,
                     onPrev = { turnState.turn(-1) },
                     onNext = { turnState.turn(1) },
-                    onJump = if (pageIds.size > 1) ({ jumping = true }) else null,
+                    onJump = onOpenGlossary,
                     ping = ping,
                     onPlaced = { k, c -> drag.rectOf(c)?.let { dotCenters[k] = it.center } },
                     bottomInset = false,
@@ -1255,7 +1234,8 @@ fun PageScreen(
                 onMove = { batch.slots.clear(); batchMoving = true },
                 onDeletePage = { confirmDelete = true },
             )
-        } else if (pageCount > 1) {
+        } else {
+            // Even with one page, "Page 1 of 1" is there to open the Glossary.
             PageArrows(
                 pageNumber = pageNumber,
                 pageCount = pageCount,
@@ -1264,19 +1244,13 @@ fun PageScreen(
                 open = open,
                 onPrev = { turnState.turn(-1) },
                 onNext = { turnState.turn(1) },
-                onJump = if (pageIds.size > 1) ({ jumping = true }) else null,
+                onJump = onOpenGlossary,
                 ping = ping,
                 onPlaced = { k, c -> drag.rectOf(c)?.let { dotCenters[k] = it.center } },
                 // Folded, keep the corner free for the floating Filter button (unfolded the arrows
                 // sit in the middle, well away from it).
                 trailing = if (open) null else ({ Spacer(Modifier.size(FilterFabSize)) }),
             )
-        } else {
-            // One page only (no "Go to page"): the Glossary button sits here instead (the floating
-            // Filter button is in the corner). Keeps the row's height so the Filter lines up.
-            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp).heightIn(min = 52.dp), contentAlignment = Alignment.Center) {
-                onOpenGlossary?.let { GlossaryButton(it) }
-            }
         }
         }
         }
@@ -1286,7 +1260,7 @@ fun PageScreen(
     // a menu with Main set / Master set (just for this phone) and things to find. Hidden while
     // batch editing or using the Page pattern editor, like before.
     FilterFab(
-        visible = !editing && !patternOpen,
+        visible = !editing,
         count = filter.count,
         open = filterOpen,
         sorted = sort.active,
@@ -1294,7 +1268,7 @@ fun PageScreen(
 
     // The Filter menu, rising from the Filter button at the bottom right.
     FilterMenu(
-        visible = filterOpen && !editing && !patternOpen,
+        visible = filterOpen && !editing,
         choice = filter,
         onChange = { filter = it },
         onClose = { filterOpen = false },
@@ -1317,18 +1291,6 @@ fun PageScreen(
         sgd = filterSgd,
         rarityRank = { com.hybrid87sg.bindertracker.data.Checklist.rarityRank(it) },
     )
-
-    // Page pattern: the editor (and its colour pop-up).
-    if (landingBinderId != null && (patternOpen || patternIn > 0.001f)) {
-        PagePatternEditor(
-            pattern = pattern,
-            onChange = { PagePatternSetting.show(landingBinderId, it) },
-            onDone = { closePattern() },
-            progress = patternIn,
-            wide = wideScreen,
-            panelSize = patternPanel,
-        )
-    }
 
     // The card under your finger while dragging, drawn above everything.
     val dragged = drag.card
@@ -1480,22 +1442,6 @@ fun PageScreen(
         }
     }
 
-    if (jumping) {
-        ModalBottomSheet(onDismissRequest = { jumping = false }, containerColor = AppColors.Paper) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
-                PageJumpPicker(
-                    pages = pageIds.mapIndexed { i, id -> PickerPage(id, i + 1, if (id == pageId) shownPockets else pageCards[id].orEmpty()) },
-                    currentPageId = pageId,
-                    columns = columns,
-                    onPick = { id ->
-                        jumping = false
-                        if (id != pageId) goToPage(id)
-                    },
-                    onGlossary = onOpenGlossary?.let { open -> { jumping = false; open() } },
-                )
-            }
-        }
-    }
     if (showTips) {
         AlertDialog(
             onDismissRequest = { showTips = false },
@@ -1761,7 +1707,7 @@ private fun PageArrows(
     canNext: Boolean,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    // Tapping "Page 2 of 6" opens the "Go to page" panel (null = can't).
+    // Tapping "Page 2 of 6" opens the Glossary (null = can't).
     onJump: (() -> Unit)? = null,
     // A page's dot to pop (a card just moved to that page), with a fresh number each time.
     ping: Pair<Int, Long>? = null,
@@ -2395,22 +2341,6 @@ private val FilterChoiceSaver = androidx.compose.runtime.saveable.listSaver<Filt
     save = { it.save() },
     restore = { FilterLogic.Choice.restore(it) },
 )
-
-@Composable
-private fun PatternButton(onClick: () -> Unit) {
-    // A round floating button with a paintbrush (same style as the "?" button).
-    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(44.dp)
-                .shadow(3.dp, CircleShape, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
-                .clip(CircleShape).background(AppColors.Group)
-                .clickable(onClickLabel = "Change the page pattern", onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(com.hybrid87sg.bindertracker.R.drawable.ic_brush), contentDescription = "Page pattern", tint = AppColors.Ink, modifier = Modifier.size(20.dp))
-        }
-    }
-}
 
 @Composable
 private fun TipsButton(onClick: () -> Unit) {

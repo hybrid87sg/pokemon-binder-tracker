@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,9 +61,10 @@ import com.hybrid87sg.bindertracker.ui.components.pressSquish
 import com.hybrid87sg.bindertracker.ui.theme.AppColors
 
 /**
- * The Glossary: every page of the binder, in a pop-up window over the card page.
- * Tap a page to jump to it. The binder's own buttons (Share, Edit, Add pages,
- * Missing cards, Delete) live here too, now that the page list isn't a screen.
+ * The Glossary: every page of the binder as a grid of little tiles, in a pop-up
+ * window over the card page. Tapping "Page 2 of 6" under the page opens it; tap a
+ * tile to jump to that page. Missing cards sits on top and Add pages at the bottom.
+ * (Edit, Share and Delete live in Me > Your binders and the shelf's QR button now.)
  */
 @Composable
 fun GlossaryPopup(
@@ -77,14 +77,10 @@ fun GlossaryPopup(
     collectingLabel: String,
     onDismiss: () -> Unit,
     onJump: (pageId: String) -> Unit,
-    onShare: () -> Unit,
-    onEdit: () -> Unit,
     onAddPages: (count: Int) -> Unit,
     onOpenMissing: () -> Unit,
-    onDelete: () -> Unit,
 ) {
     var addingPages by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -107,7 +103,7 @@ fun GlossaryPopup(
                 color = AppColors.Paper,
                 shadowElevation = 16.dp,
                 modifier = Modifier
-                    .widthIn(max = 520.dp)
+                    .widthIn(max = if (maxWidth >= 600.dp) 720.dp else 520.dp)
                     .fillMaxWidth()
                     .heightIn(max = maxHeight * 0.88f)
                     .graphicsLayer {
@@ -125,14 +121,15 @@ fun GlossaryPopup(
                     GlossaryHeader(
                         binder = binder,
                         pages = pages,
-                        onShare = onShare,
-                        onEdit = onEdit,
                         onDismiss = onDismiss,
                     )
                     HorizontalDivider(color = AppColors.Border)
+                    // 4 tiles a row folded, 6 when the phone is unfolded.
+                    val perRow = if (maxWidth >= 600.dp) 6 else 4
+                    val rows = pages.withIndex().chunked(perRow)
                     val listState = rememberLazyListState(
-                        // Start with the page you're on in view.
-                        initialFirstVisibleItemIndex = pages.indexOfFirst { it.id == currentPageId }.coerceAtLeast(0),
+                        // Start with the page you're on in view (the strip on top is item 0).
+                        initialFirstVisibleItemIndex = (pages.indexOfFirst { it.id == currentPageId } / perRow).coerceAtLeast(0),
                     )
                     LazyColumn(
                         state = listState,
@@ -143,16 +140,31 @@ fun GlossaryPopup(
                         if (progress != null || binder.isOwner) {
                             item(key = "missing") { MissingStrip(progress, collectingLabel, onOpenMissing) }
                         }
-                        itemsIndexed(pages, key = { _, p -> p.id }) { index, page ->
-                            GlossaryRow(
-                                number = index + 1,
-                                pockets = pockets[page.id].orEmpty(),
-                                filled = page.identified,
-                                total = binder.pocketsPerPage,
-                                columns = binder.columns,
-                                here = page.id == currentPageId,
-                                onClick = { onJump(page.id) },
-                            )
+                        items(rows.size, key = { "row" + rows[it].first().value.id }) { r ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rows[r].forEach { (index, page) ->
+                                    GlossaryTile(
+                                        number = index + 1,
+                                        pockets = pockets[page.id].orEmpty(),
+                                        filled = page.identified,
+                                        total = binder.pocketsPerPage,
+                                        columns = binder.columns,
+                                        here = page.id == currentPageId,
+                                        onClick = { onJump(page.id) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                repeat(perRow - rows[r].size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                        // Lots of pages: quick jumps to either end.
+                        if (pages.size > 8) {
+                            item(key = "ends") {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    EndButton("First page", Modifier.weight(1f)) { pages.firstOrNull()?.let { onJump(it.id) } }
+                                    EndButton("Last page", Modifier.weight(1f)) { pages.lastOrNull()?.let { onJump(it.id) } }
+                                }
+                            }
                         }
                         if (binder.canEdit) {
                             item(key = "add") {
@@ -175,17 +187,6 @@ fun GlossaryPopup(
                                 }
                             }
                         }
-                        item(key = "delete") {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                TextButton(onClick = { confirmDelete = true }) {
-                                    Text(
-                                        if (binder.isOwner) "Delete binder" else "Leave binder",
-                                        color = AppColors.Danger,
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -197,9 +198,6 @@ fun GlossaryPopup(
                 onAdd = { count -> addingPages = false; onAddPages(count) },
             )
         }
-        if (confirmDelete) {
-            DeleteBinderDialog(binder, onDismiss = { confirmDelete = false }, onConfirm = { confirmDelete = false; onDelete() })
-        }
     }
 }
 
@@ -207,8 +205,6 @@ fun GlossaryPopup(
 private fun GlossaryHeader(
     binder: Binder,
     pages: List<PageSummary>,
-    onShare: () -> Unit,
-    onEdit: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Column(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
@@ -227,15 +223,6 @@ private fun GlossaryHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            // Only the owner can share or change the binder.
-            if (binder.isOwner) {
-                IconButton(onClick = onShare, modifier = Modifier.size(44.dp)) {
-                    Icon(painterResource(R.drawable.ic_share), contentDescription = "Share binder ${binder.name}", tint = AppColors.Ink, modifier = Modifier.size(22.dp))
-                }
-                IconButton(onClick = onEdit, modifier = Modifier.size(44.dp)) {
-                    Icon(painterResource(R.drawable.ic_edit), contentDescription = "Edit binder ${binder.name}", tint = AppColors.Ink, modifier = Modifier.size(22.dp))
-                }
             }
             Box(
                 Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Close the Glossary", onClick = onDismiss),
@@ -262,7 +249,7 @@ private fun GlossaryHeader(
 
 /** One page in the Glossary: a tiny drawing of it, its number and how full it is. */
 @Composable
-private fun GlossaryRow(
+private fun GlossaryTile(
     number: Int,
     pockets: List<PocketWithCard>,
     filled: Int,
@@ -270,6 +257,7 @@ private fun GlossaryRow(
     columns: Int,
     here: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val press = remember { MutableInteractionSource() }
     Surface(
@@ -278,50 +266,39 @@ private fun GlossaryRow(
         shape = RoundedCornerShape(16.dp),
         color = if (here) AppColors.Surface2 else AppColors.Surface,
         border = BorderStroke(if (here) 2.dp else 1.dp, if (here) AppColors.AccentText else AppColors.Border),
-        modifier = Modifier.fillMaxWidth().pressSquish(press, 0.97f).semantics {
+        modifier = modifier.pressSquish(press, 0.97f).semantics {
             contentDescription = "Page $number, $filled of $total cards" + if (here) ", you're here" else ""
         },
     ) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Box(Modifier.width(44.dp)) {
                 if (pockets.isNotEmpty()) MiniGrid(pockets.sortedBy { it.position }, columns)
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Page $number", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
-                Text("$filled of $total cards", fontSize = 12.sp, color = AppColors.Muted)
-            }
+            Text("$number", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+            Text("$filled/$total", fontSize = 11.sp, color = AppColors.Muted, maxLines = 1)
             if (here) {
-                Text(
-                    "You're here",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = AppColors.AccentText,
-                    modifier = Modifier.padding(end = 4.dp),
-                )
+                Text("YOU'RE HERE", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp, color = AppColors.AccentText, maxLines = 1)
             }
         }
     }
 }
 
-/** The "Glossary" pill next to Tips: four little squares and the word. */
+/** "First page" / "Last page", under the tiles when a binder has lots of pages. */
 @Composable
-internal fun GlossaryButton(onClick: () -> Unit) {
-    Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(50),
-            color = AppColors.AccentText.copy(alpha = 0.12f),
-            modifier = Modifier.semantics { contentDescription = "Glossary: all pages" },
-        ) {
-            Row(
-                Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(painterResource(R.drawable.ic_glossary), contentDescription = null, tint = AppColors.AccentText, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("Glossary", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.AccentText)
-            }
+private fun EndButton(text: String, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = AppColors.Surface,
+        border = BorderStroke(1.dp, AppColors.BorderStrong),
+        modifier = modifier,
+    ) {
+        Box(Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            Text(text, fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.hybrid87sg.bindertracker.ui.screens
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.shadow
@@ -127,8 +129,10 @@ fun ShelfScreen(
     // A short green note, e.g. "3 binders added to your account.", or null.
     notice: String? = null,
     onDismissNotice: () -> Unit = {},
-    // Opens the Join screen (a binder a friend shared). Null hides the button.
+    // The QR button's menu: "Scan a binder code" opens the Join screen (a binder a friend
+    // shared), and "Share a binder" under it picks one of yours to share. Null hides the button.
     onJoin: (() -> Unit)? = null,
+    onShare: ((Binder) -> Unit)? = null,
     // Missing cards per collecting binder, by binder ID, for the badges.
     missing: Map<String, ChecklistProgress> = emptyMap(),
     // How the binders stand: straight, or turned to show their covers (Edit shelf).
@@ -250,6 +254,16 @@ fun ShelfScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    // The QR button's menu, and "Share a binder"'s list of your binders.
+    var qrMenu by remember { mutableStateOf(false) }
+    var pickingShare by rememberSaveable { mutableStateOf(false) }
+    if (pickingShare && onShare != null) {
+        ShareBinderPicker(
+            binders = binders.filter { it.isOwner },
+            onPick = { pickingShare = false; onShare(it) },
+            onDismiss = { pickingShare = false },
+        )
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         // Header: small eyebrow with the buttons joined in one strip on the right,
         // and the big title underneath (2026 refresh).
@@ -257,7 +271,7 @@ fun ShelfScreen(
         val headerWide = headerConfig.screenWidthDp >= 600 && headerConfig.screenHeightDp >= 480
         val headerButtons = buildList {
             if (onSearch != null) add(GroupButton(R.drawable.ic_search, "Search cards", onClick = onSearch))
-            if (onJoin != null) add(GroupButton(R.drawable.ic_qr, "Join a shared binder", onClick = onJoin))
+            if (onJoin != null) add(GroupButton(R.drawable.ic_qr, "Scan or share a binder code", onClick = { qrMenu = true }))
             if (onLookChange != null) add(GroupButton(R.drawable.ic_edit, "Edit shelf", onClick = { editing = true }))
             else if (onEditShelf != null) add(GroupButton(R.drawable.ic_edit, "Edit shelf", onClick = onEditShelf))
             if (onOpenAccount != null) add(GroupButton(R.drawable.ic_person, "Account", onClick = onOpenAccount))
@@ -268,7 +282,17 @@ fun ShelfScreen(
         ) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Eyebrow("Your collection", Modifier.weight(1f))
-                if (headerButtons.isNotEmpty()) IconButtonGroup(headerButtons)
+                if (headerButtons.isNotEmpty()) Box {
+                    IconButtonGroup(headerButtons)
+                    if (onJoin != null) {
+                        QrMenu(
+                            expanded = qrMenu,
+                            onDismiss = { qrMenu = false },
+                            onScan = { qrMenu = false; onJoin() },
+                            onShare = onShare?.let { { qrMenu = false; pickingShare = true } },
+                        )
+                    }
+                }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // A bigger, bolder title (Material 3 Expressive).
@@ -734,6 +758,77 @@ private fun SuccessNotice(text: String, onDismiss: () -> Unit) {
             Column {
                 Text(text, style = MaterialTheme.typography.titleSmall, color = AppColors.SuccessText)
                 Text("Everything you made on this phone is kept.", style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+            }
+        }
+    }
+}
+
+/**
+ * The shelf's QR button menu: "Scan a binder code" (join a friend's binder) and,
+ * right under it, "Share a binder" (invite friends to one of yours).
+ */
+@Composable
+private fun QrMenu(expanded: Boolean, onDismiss: () -> Unit, onScan: () -> Unit, onShare: (() -> Unit)?) {
+    androidx.compose.material3.DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        containerColor = AppColors.Surface,
+    ) {
+        QrMenuItem(R.drawable.ic_qr, "Scan a binder code", "Join a binder a friend shared", onScan)
+        if (onShare != null) {
+            androidx.compose.material3.HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 12.dp))
+            QrMenuItem(R.drawable.ic_share, "Share a binder", "Invite friends to one of yours", onShare)
+        }
+    }
+}
+
+@Composable
+private fun QrMenuItem(@androidx.annotation.DrawableRes icon: Int, title: String, hint: String, onClick: () -> Unit) {
+    androidx.compose.material3.DropdownMenuItem(
+        text = {
+            Column(Modifier.padding(vertical = 6.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = AppColors.Ink)
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+            }
+        },
+        leadingIcon = {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(AppColors.Tonal), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Icon(painterResource(icon), contentDescription = null, tint = AppColors.OnTonal, modifier = Modifier.size(18.dp))
+            }
+        },
+        onClick = onClick,
+    )
+}
+
+/** "Share a binder": your own binders (only the owner can invite people). Picking one opens its invite screen. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ShareBinderPicker(binders: List<Binder>, onPick: (Binder) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = AppColors.Paper) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 4.dp)) {
+                Text("Share a binder", style = MaterialTheme.typography.titleLarge)
+                Text("Only binders you own can be shared.", style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted)
+            }
+            if (binders.isEmpty()) {
+                Text("You don't own any binders yet.", style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted, modifier = Modifier.padding(horizontal = 4.dp))
+            } else {
+                com.hybrid87sg.bindertracker.ui.components.SettingsGroup(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    binders.forEach { b ->
+                        com.hybrid87sg.bindertracker.ui.components.SettingsRow(
+                            title = b.name,
+                            subtitle = if (b.memberCount > 1) "Shared with ${b.memberCount - 1}" else "Not shared yet",
+                            leading = {
+                                Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(colorFromHex(b.colorHex)))
+                            },
+                            onClick = { onPick(b) },
+                        )
+                    }
+                }
             }
         }
     }
