@@ -68,6 +68,9 @@ import com.hybrid87sg.bindertracker.ui.components.CardImage
 import com.hybrid87sg.bindertracker.ui.components.formatDate
 import com.hybrid87sg.bindertracker.ui.theme.AppColors
 import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.graphicsLayer
+import com.hybrid87sg.bindertracker.ui.components.rememberPlayOnce
+import com.hybrid87sg.bindertracker.ui.components.dealMoment
 
 /** Status of the card list on this phone, shown at the bottom of the search screen. */
 data class IndexStatus(val count: Int, val lastUpdated: Long, val downloading: Boolean, val error: String?)
@@ -264,6 +267,8 @@ fun SearchScreen(
             }
         }
 
+        // New results are dealt in, row after row (only rows built right then, not ones you scroll to).
+        val dealing = dealMoment(results)
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             // With the Filter button, leave room so it doesn't cover the last card.
@@ -325,10 +330,10 @@ fun SearchScreen(
                     }
                     if (mine.isNotEmpty()) {
                         item(key = "mine") { SectionLabel("In your binders") }
-                        itemsIndexed(mine, key = { _, c -> c.id }) { i, card -> CardRow(card, places[card.id], groupShape(i, mine.size)) { onCardClick(card) } }
+                        itemsIndexed(mine, key = { _, c -> c.id }) { i, card -> CardRow(card, places[card.id], groupShape(i, mine.size), dealIndex = if (dealing) i else -1) { onCardClick(card) } }
                         if (others.isNotEmpty()) item(key = "others") { SectionLabel("All other cards") }
                     }
-                    itemsIndexed(others, key = { _, c -> c.id }) { i, card -> CardRow(card, shape = groupShape(i, others.size)) { onCardClick(card) } }
+                    itemsIndexed(others, key = { _, c -> c.id }) { i, card -> CardRow(card, shape = groupShape(i, others.size), dealIndex = if (dealing) mine.size + i else -1) { onCardClick(card) } }
                 }
             }
             if (status.count > 0 && barShown) item(key = "footer") { IndexFooter(status, onRefreshIndex, inline = true) }
@@ -614,15 +619,32 @@ private fun QuickChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 /** One card in the results. [place] says where it is in your binders, if it's yours. */
 @Composable
-private fun CardRow(card: Card, place: String? = null, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp), onClick: () -> Unit) {
+private fun CardRow(card: Card, place: String? = null, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp), dealIndex: Int = -1, onClick: () -> Unit) {
+    // Dealt in (see dealMoment): the row rises into place and its little card is flicked in, like dealing a hand.
+    val inT = rememberPlayOnce(dealIndex >= 0, delayMillis = dealIndex.coerceIn(0, 12) * 45, durationMillis = 480)
     Surface(
         onClick = onClick,
         shape = shape,
         color = AppColors.Group,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().graphicsLayer {
+            val p = inT.value
+            if (p < 1f) {
+                alpha = (p * 2.5f).coerceAtMost(1f)
+                translationY = (1f - p) * 48.dp.toPx()
+            }
+        },
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            CardImage(card.thumbnailUrl, contentDescription = null, modifier = Modifier.width(44.dp), corner = 4.dp, backupUrl = card.thumbnailBackupUrl, cardId = card.id)
+            CardImage(
+                card.thumbnailUrl, contentDescription = null,
+                modifier = Modifier.width(44.dp).graphicsLayer {
+                    val p = inT.value
+                    if (p < 1f) {
+                        translationX = -(1f - p) * 40.dp.toPx()
+                        rotationZ = -(1f - p) * 14f
+                    }
+                },
+                corner = 4.dp, backupUrl = card.thumbnailBackupUrl, cardId = card.id)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(card.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

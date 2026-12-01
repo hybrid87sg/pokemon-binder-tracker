@@ -49,9 +49,12 @@ fun Eyebrow(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** One small box with a big number and a label, e.g. "142 / cards". [foil] gives it the rainbow top. */
+/**
+ * One small box with a big number and a label, e.g. "142 / cards". [foil] gives it the rainbow top.
+ * The number's digits roll like a scoreboard (see [RollingText]).
+ */
 @Composable
-fun StatTile(value: String, label: String, modifier: Modifier = Modifier, foil: Boolean = false) {
+fun StatTile(value: String, label: String, modifier: Modifier = Modifier, foil: Boolean = false, delayMillis: Int = 0) {
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier
@@ -60,7 +63,7 @@ fun StatTile(value: String, label: String, modifier: Modifier = Modifier, foil: 
             .then(if (foil) Modifier.holoTopStripe() else Modifier)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Text(value, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = AppColors.Ink, maxLines = 1)
+        RollingText(value, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = AppColors.Ink, delayMillis = delayMillis)
         Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.Muted, maxLines = 1)
     }
 }

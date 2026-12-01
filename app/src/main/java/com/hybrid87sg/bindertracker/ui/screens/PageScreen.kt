@@ -157,6 +157,13 @@ import com.hybrid87sg.bindertracker.ui.components.CardImage
 import com.hybrid87sg.bindertracker.ui.components.PrimaryButton
 import com.hybrid87sg.bindertracker.ui.theme.AppColors
 import java.net.URLDecoder
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.runtime.SideEffect
+import com.hybrid87sg.bindertracker.ui.components.waveAt
+import com.hybrid87sg.bindertracker.ui.components.TickBadge
+import com.hybrid87sg.bindertracker.ui.components.lightSweep
+import com.hybrid87sg.bindertracker.ui.components.foilWash
 
 // The "?" on a pocket still to identify, and its pale label. Deeper amber in
 // light mode and brighter in dark, so it reads clearly on both.
@@ -1100,6 +1107,7 @@ fun PageScreen(
                             // (Also what TalkBack's double tap / double tap and hold do.)
                             onPocket = { if (live) gestures.tap(it.position) else if (other) tapOther(id, it) },
                             onPocketHold = { if (live) { if (editing) batchTap(id, it) else if (canEdit) selected = it } else if (other) holdOther(id, it) },
+                            menuAt = if (live) selected?.position else null,
                             batchMark = { p -> batchMarkFor(id, p) },
                             filterMark = { p -> filterMark(id, p.position) },
                             drag = if (live) drag else null,
@@ -1164,6 +1172,7 @@ fun PageScreen(
                         ghostAt = { pos -> ghostAt(sheetKey, pos) },
                         onPocket = { if (live) gestures.tap(it.position) },
                         onPocketHold = { if (live) { if (editing) batchTap(sheetKey, it) else if (canEdit) selected = it } },
+                        menuAt = if (live) selected?.position else null,
                         batchMark = { p -> batchMarkFor(sheetKey, p) },
                         filterMark = { p -> filterMark(sheetKey, p.position) },
                         drag = if (live) drag else null,
@@ -1384,6 +1393,8 @@ fun PageScreen(
             onDismissRequest = { selected = null; moving = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = AppColors.Paper,
+            // Only a light shade: the held card stays lifted above the dimmed page (see BinderSheet's menuAt).
+            scrimColor = Color.Black.copy(alpha = 0.12f),
         ) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
               if (moving && pocket.cardId != null) {
@@ -1546,6 +1557,8 @@ private fun BinderSheet(
     ghostAt: (Int) -> Card?,
     onPocket: (PocketWithCard) -> Unit,
     onPocketHold: (PocketWithCard) -> Unit,
+    // The pocket whose menu is open: its card stays lifted and the others dim.
+    menuAt: Int? = null,
     // Only for the page you're on: holding and dragging cards.
     drag: PocketDrag? = null,
     gestures: PocketGestures? = null,
@@ -1572,6 +1585,28 @@ private fun BinderSheet(
     val accent = accentFor(pageExpansion(pockets)?.seriesId)
     // Shiny cards tilt with the phone, so listen to its motion only when there are some.
     val tilt = rememberPhoneTilt(enabled = live && pockets.any { it.cardId != null && isShinyRarity(it.rarity) })
+    // Page complete: when the last pocket fills while you watch, a wave of foil
+    // runs over the cards from the rings outwards, and "Page complete" shows.
+    val complete = pockets.any { it.cardId != null } && pockets.all { it.cardId != null || it.isEmpty }
+    var wasComplete by rememberSaveable(pageKey) { mutableStateOf(complete) }
+    val waveMs = remember { Animatable(0f) }
+    var cheer by remember { mutableStateOf(false) }
+    val across = columns.coerceAtLeast(1)
+    val waveSpan = ((across - 1) + ((pockets.size + across - 1) / across - 1)) * 90f + 700f
+    LaunchedEffect(complete) {
+        val play = live && complete && !wasComplete
+        wasComplete = complete
+        if (play) {
+            // Wait for the last card to settle into its sleeve first.
+            delay(950)
+            waveMs.snapTo(0f)
+            cheer = true
+            launch { delay(1800); cheer = false }
+            waveMs.animateTo(waveSpan, tween(waveSpan.toInt(), easing = LinearEasing))
+            waveMs.snapTo(0f)
+        }
+    }
+    Box(Modifier.fillMaxWidth()) {
     Column(
         Modifier.fillMaxWidth()
             .then(
@@ -1596,10 +1631,10 @@ private fun BinderSheet(
             pockets.chunked(columns.coerceAtLeast(1)).forEachIndexed { rowIndex, row ->
                 // The row with a lifted or moving card is drawn above the others,
                 // so the card slides over its neighbours, not under them.
-                val busy = drag != null && row.any { p ->
+                val busy = row.any { p -> p.position == menuAt } || (drag != null && row.any { p ->
                     val k = p.position
                     k == drag.lifted || k == drag.hover || k == drag.origin || drag.arrivals.containsKey(k)
-                }
+                })
                 Row(Modifier.zIndex(if (busy) 1f else 0f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEachIndexed { i, pocket ->
                         val k = pocket.position
@@ -1616,7 +1651,7 @@ private fun BinderSheet(
                             pocket = pocket,
                             batch = mark?.first,
                             slotNumber = mark?.second ?: 0,
-                            filtered = filterMark(pocket),
+                            filtered = if (menuAt != null && menuAt != k) false else filterMark(pocket),
                             ghost = if (pocket.cardId == null) ghostAt(k) else null,
                             pageKey = pageKey,
                             live = live,
@@ -1635,7 +1670,12 @@ private fun BinderSheet(
                                 } else Modifier,
                             ),
                             pressed = drag?.pressed == k,
-                            lifted = drag?.lifted == k,
+                            lifted = drag?.lifted == k || menuAt == k,
+                            wave = run {
+                                val fromRings = if (mirrored) across - 1 - i else i
+                                val startMs = (fromRings + rowIndex) * 90f
+                                ({ waveAt(waveMs.value, startMs) })
+                            },
                             hole = origin == k,
                             hidden = drag?.hidden == k,
                             target = if (hovered) (if (pocket.cardId != null) DropKind.Swap else DropKind.Here) else null,
@@ -1662,6 +1702,23 @@ private fun BinderSheet(
             }
         }
         }
+    }
+    // "Page complete" over the middle of the page while the wave runs.
+    val note by animateFloatAsState(if (cheer) 1f else 0f, tween(Motion.Medium, easing = Motion.Ease), label = "pageComplete")
+    if (note > 0f) {
+        Text(
+            "Page complete",
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = AppColors.Ink,
+            modifier = Modifier.align(Alignment.Center)
+                .graphicsLayer { alpha = note; val sc = 0.9f + 0.1f * note; scaleX = sc; scaleY = sc }
+                .shadow(8.dp, RoundedCornerShape(50))
+                .clip(RoundedCornerShape(50))
+                .background(AppColors.Surface)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+        )
+    }
     }
 }
 
@@ -1856,6 +1913,8 @@ private fun PocketTile(
     onArrived: (Long) -> Unit = {},
     onCardPlaced: (LayoutCoordinates) -> Unit = {},
     onTilePlaced: (LayoutCoordinates) -> Unit = {},
+    // The page-complete wave: how strong it is on this pocket right now (read while drawing).
+    wave: () -> Float = { 0f },
 ) {
     val label = when {
         batch == BatchMark.Target -> if (slotNumber > 0) "Slot $slotNumber" else "Move here"
@@ -1918,20 +1977,55 @@ private fun PocketTile(
         onArrived(a.id)
     }
 
-    // When a card gets identified while you watch (or while you were on the
-    // camera screen), it flips over into place with a little sparkle. Not when
-    // it was just moved here, though: that card slides in instead.
+    // When a card goes into the pocket while you watch (or while you were on the
+    // camera screen), it drops into the plastic sleeve and settles, then light
+    // runs across the sleeve. If the pocket was showing a grey missing card, the
+    // colour washes up from the bottom instead and a green tick pops in.
+    // Not when it was just moved here, though: that card slides in instead.
     var seenCard by rememberSaveable(pageKey, pocket.position) { mutableStateOf(pocket.cardId) }
-    val flip = remember { Animatable(1f) }
-    val sparkle = remember { Animatable(1f) }
+    var seenGhost by rememberSaveable(pageKey, pocket.position) { mutableStateOf(ghost != null) }
+    val hasGhost = ghost != null
+    SideEffect { if (pocket.cardId == null) seenGhost = hasGhost }
+    val drop = remember { Animatable(1f) }
+    val gleam = remember { Animatable(1f) }
+    val fill = remember { Animatable(1f) }
+    val tick = remember { Animatable(0f) }
+    var filling by remember { mutableStateOf(false) }
     LaunchedEffect(pocket.cardId) {
-        if (live && seenCard == null && pocket.cardId != null && arrival == null) {
-            flip.snapTo(0f)
-            sparkle.snapTo(0f)
-            launch { flip.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow)) }
-            sparkle.animateTo(1f, tween(750, easing = Motion.Ease))
-        }
+        val arrived = live && seenCard == null && pocket.cardId != null && arrival == null
+        val wasGhost = seenGhost
         seenCard = pocket.cardId
+        if (arrived) {
+            if (wasGhost) {
+                fill.snapTo(0f)
+                tick.snapTo(0f)
+                filling = true
+                // Let the page's own pop-in finish first.
+                delay(300L + order * 45L)
+                launch { fill.animateTo(1f, tween(900, easing = Motion.Ease)) }
+                delay(800)
+                tick.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
+                delay(900)
+                tick.animateTo(0f, tween(Motion.Short))
+                filling = false
+            } else {
+                drop.snapTo(0f)
+                gleam.snapTo(0f)
+                delay(300L + order * 45L)
+                // A soft spring, so it dips a touch below its spot and settles back.
+                drop.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow))
+                gleam.animateTo(1f, tween(600, easing = Motion.Ease))
+            }
+        }
+    }
+    // Shiny cards catch the light once when the page comes into view.
+    val shiny = pocket.cardId != null && isShinyRarity(pocket.rarity)
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(shiny, live) {
+        if (shiny && live && sweep.value == 0f) {
+            delay(450L + order * 45L)
+            sweep.animateTo(1f, tween(1100, easing = Motion.Ease))
+        }
     }
 
     // While a finger rests on the pocket, a violet glow fades in round the card,
@@ -2007,14 +2101,17 @@ private fun PocketTile(
                         .onGloballyPositioned(onCardPlaced)
                         .graphicsLayer {
                             val t = arriveAt.value + nudge
+                            // Dropping into the sleeve: 1 = above the pocket, 0 = in it (a little below 0 as it settles).
+                            val d = 1f - drop.value
+                            val above = d.coerceAtLeast(0f)
+                            val w = wave()
                             translationX = t.x
-                            translationY = t.y - lift * 4.dp.toPx() - rise * size.height * 0.34f - pickLift * 5.dp.toPx() - filterLift * 3.dp.toPx()
-                            val k = scale * arriveScale.value * (1f + 0.04f * rise) * batchScale
+                            translationY = t.y - lift * 4.dp.toPx() - rise * size.height * 0.34f - pickLift * 5.dp.toPx() - filterLift * 3.dp.toPx() -
+                                d * size.height * 1.25f - w * 4.dp.toPx()
+                            val k = scale * arriveScale.value * (1f + 0.04f * rise) * batchScale * (1f + 0.12f * above) * (1f + 0.04f * w)
                             scaleX = k; scaleY = k
-                            rotationZ = if (target == DropKind.Swap) -3f else 0f
-                            rotationY = (1f - flip.value) * 90f
-                            cameraDistance = 12f * density
-                            alpha = if (hole || hidden) 0f else if (batch == BatchMark.Free) 0.55f else 1f
+                            rotationZ = (if (target == DropKind.Swap) -3f else 0f) - 7f * above - 2f * lift
+                            alpha = (if (hole || hidden) 0f else if (batch == BatchMark.Free) 0.55f else 1f) * (drop.value * 4f).coerceIn(0f, 1f)
                             // A soft shadow lifts every card off the page (more while it's held up).
                             val resting = if ((pocket.cardId != null || (pocket.isEmpty && ghost == null)) && !hole && !hidden) 3.dp.toPx() else 0f
                             shadowElevation = resting + lift * 14.dp.toPx()
@@ -2033,6 +2130,9 @@ private fun PocketTile(
                         .then(if (batch == BatchMark.Picked) Modifier.drawBehind { neonGlow(neon, 6.dp.toPx(), 0.35f + 0.65f * pulse) } else Modifier)
                         .then(if (filterLift > 0f) Modifier.drawBehind { neonGlow(neon.copy(alpha = filterLift), 6.dp.toPx(), 0.45f * filterLift) } else Modifier)
                         .clip(shape)
+                        // Light across the sleeve after a drop, the foil shine on shiny cards, and the page-complete wave.
+                        .lightSweep { if (gleam.value < 1f) gleam.value else sweep.value }
+                        .foilWash(wave)
                         .then(
                             when {
                                 ghost != null -> Modifier
@@ -2061,8 +2161,21 @@ private fun PocketTile(
                         pocket.cardId != null -> CardImage(pocket.imageUrl?.let { "$it/low.webp" }, contentDescription = pocket.cardName, modifier = Modifier.fillMaxSize().cardFlight(flightKey), backupUrl = CardPictures.backupUrl(pocket.cardId, large = false), cardId = pocket.cardId)
                         else -> Text("?", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = CheckBorder)
                     }
+                    if (filling && pocket.cardId != null) {
+                        // The grey picture on top, cut shorter from the bottom as the colour comes in.
+                        CardImage(
+                            pocket.imageUrl?.let { "$it/low.webp" },
+                            contentDescription = null,
+                            modifier = Modifier.matchParentSize().drawWithContent {
+                                clipRect(bottom = size.height * (1f - fill.value)) { this@drawWithContent.drawContent() }
+                            },
+                            backupUrl = CardPictures.backupUrl(pocket.cardId, large = false),
+                            cardId = pocket.cardId,
+                            grey = true,
+                        )
+                    }
                 }
-                if (sparkle.value < 1f) Sparkles(sparkle.value, Modifier.matchParentSize())
+                if (filling) TickBadge({ tick.value }, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp))
                 // Filter: a dark veil over cards that don't match (they stay in their pockets).
                 if (filterDim > 0f) {
                     Box(Modifier.matchParentSize().clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.62f * filterDim)))

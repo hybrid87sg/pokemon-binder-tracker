@@ -289,11 +289,20 @@ private fun App(
         val fade = com.hybrid87sg.bindertracker.ui.three.PageLanding.revealFadeMillis()
         return if (wait > 0) fadeOut(tween(1, delayMillis = wait + fade + 100)) else fadeOut(openStay)
     }
-    // Between tabs: a soft fade-through. The old page fades out quickly, then
-    // the new one fades in and rises a touch, so the two never look muddled.
-    val tabOut = fadeOut(tween(140, easing = LinearOutSlowInEasing))
-    val tabIn = fadeIn(tween(280, delayMillis = 90, easing = Motion.Ease)) +
-        slideInVertically(tween(320, delayMillis = 90, easing = Motion.Ease)) { it / 90 }
+    // Between tabs: the screens slide the way you're going, so the screen moves
+    // with the holo pill. Tap a tab to the right and the new screen comes in
+    // from the right (from below on the unfolded side rail). [dir] is +1 or -1.
+    val railTabs = LocalConfiguration.current.let { it.screenWidthDp >= 600 && it.screenHeightDp >= 480 }
+    fun tabOut(dir: Int): androidx.compose.animation.ExitTransition =
+        fadeOut(tween(200, easing = LinearOutSlowInEasing)) + (
+            if (railTabs) androidx.compose.animation.slideOutVertically(tween(260, easing = Motion.Ease)) { -dir * it / 10 }
+            else slideOutHorizontally(tween(260, easing = Motion.Ease)) { -dir * it / 10 }
+        )
+    fun tabIn(dir: Int): androidx.compose.animation.EnterTransition =
+        fadeIn(tween(300, delayMillis = 60, easing = Motion.Ease)) + (
+            if (railTabs) slideInVertically(tween(420, delayMillis = 60, easing = Motion.Ease)) { dir * it / 8 }
+            else slideInHorizontally(tween(420, delayMillis = 60, easing = Motion.Ease)) { dir * it / 8 }
+        )
 
     // The tab bar: shown only on the four main screens, along the bottom when
     // folded and down the left side when unfolded (same test as the two-page spread).
@@ -348,11 +357,11 @@ private fun App(
         navController = nav,
         startDestination = "shelf",
         // Switching tabs just cross-fades; going deeper slides in from the right.
-        enterTransition = { if (tabHop()) tabIn else if (cardHop()) fadeIn(flyFade) else if (openHop()) openIn() else slideInHorizontally(slide) { it / 3 } + fadeIn(fade) },
-        exitTransition = { if (tabHop()) tabOut else if (cardHop()) fadeOut(flyFade) else if (openHop()) openOut() else slideOutHorizontally(slide) { -it / 6 } + fadeOut(fade) },
+        enterTransition = { if (tabHop()) tabIn(tabDir()) else if (cardHop()) fadeIn(flyFade) else if (openHop()) openIn() else slideInHorizontally(slide) { it / 3 } + fadeIn(fade) },
+        exitTransition = { if (tabHop()) tabOut(tabDir()) else if (cardHop()) fadeOut(flyFade) else if (openHop()) openOut() else slideOutHorizontally(slide) { -it / 6 } + fadeOut(fade) },
         // Closing the card screen is a quick fade (no flight back).
-        popEnterTransition = { if (tabHop()) tabIn else if (cardHop()) fadeIn(fade) else slideInHorizontally(slide) { -it / 6 } + fadeIn(fade) },
-        popExitTransition = { if (tabHop()) tabOut else if (cardHop()) fadeOut(fade) else slideOutHorizontally(slide) { it / 3 } + fadeOut(fade) },
+        popEnterTransition = { if (tabHop()) tabIn(tabDir()) else if (cardHop()) fadeIn(fade) else slideInHorizontally(slide) { -it / 6 } + fadeIn(fade) },
+        popExitTransition = { if (tabHop()) tabOut(tabDir()) else if (cardHop()) fadeOut(fade) else slideOutHorizontally(slide) { it / 3 } + fadeOut(fade) },
     ) {
         composable("shelf") {
             val binders by vm.binders.collectAsStateWithLifecycle()
@@ -923,6 +932,13 @@ private fun decodeCardBack(path: String): android.graphics.Bitmap? = runCatching
 /** Switching between two of the main tabs. */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabHop(): Boolean =
     MainTab.of(initialState.destination.route) != null && MainTab.of(targetState.destination.route) != null
+
+/** Which way a tab switch goes: +1 to a tab further along (right, or down the rail), -1 back. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDir(): Int {
+    val from = MainTab.of(initialState.destination.route)?.ordinal ?: 0
+    val to = MainTab.of(targetState.destination.route)?.ordinal ?: 0
+    return if (to >= from) 1 else -1
+}
 
 /** A 3D binder opening onto its first page: the page fades in where the binder's page was. */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.openHop(): Boolean =

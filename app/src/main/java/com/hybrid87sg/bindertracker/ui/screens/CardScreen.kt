@@ -106,6 +106,8 @@ import androidx.compose.runtime.derivedStateOf
 import com.hybrid87sg.bindertracker.ui.components.formatDate
 import com.hybrid87sg.bindertracker.ui.components.formatMoney
 import com.hybrid87sg.bindertracker.ui.theme.AppColors
+import com.hybrid87sg.bindertracker.ui.components.lightSweep
+import kotlinx.coroutines.delay
 
 /**
  * The cards you can swipe through on the card screen, in order: a binder's
@@ -337,6 +339,15 @@ fun CardScreen(
     val tiltState = tilt.asState()
     val tiltReady by remember { derivedStateOf { spin.value >= 1f } }
     val shiny = isShinyRarity(card.rarity.ifBlank { details?.rarity })
+    // A shiny card catches the light once as it opens (after any spin-in),
+    // like tilting a real foil card. Then your finger's tilt takes over.
+    val sweep = remember(card.id) { Animatable(0f) }
+    LaunchedEffect(card.id, shiny, tiltReady) {
+        if (shiny && tiltReady && sweep.value == 0f) {
+            delay(250)
+            sweep.animateTo(1f, tween(1100, easing = Motion.Ease))
+        }
+    }
     val picture = @Composable { modifier: Modifier ->
         Box(
             modifier.cardFlight(flightKey).graphicsLayer {
@@ -370,6 +381,7 @@ fun CardScreen(
                 CardBack(Modifier.matchParentSize().graphicsLayer { scaleX = -1f }.clip(RoundedCornerShape(10.dp)))
             }
             if (spin.value < 1f) SpinShine(spin.value, Modifier.matchParentSize().clip(RoundedCornerShape(10.dp)))
+            if (shiny) Box(Modifier.matchParentSize().clip(RoundedCornerShape(10.dp)).lightSweep { sweep.value })
         }
     }
     val info = @Composable {

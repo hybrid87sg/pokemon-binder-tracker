@@ -128,7 +128,7 @@ fun MissingTabScreen(
                     }
                 }
                 items(b.entries, key = { "${b.binder.id}/${it.card.id}" }, contentType = { "card" }) { e: Checklist.Entry ->
-                    Tile(e, pop = opening) { onOpenCard(b, b.entries.indexOf(e)) }
+                    Tile(e, pop = opening, index = b.entries.indexOf(e), columns = if (unfolded) 8 else 4) { onOpenCard(b, b.entries.indexOf(e)) }
                 }
             }
         }
