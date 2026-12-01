@@ -1,6 +1,7 @@
 package com.hybrid87sg.bindertracker.ui.screens
 
 import com.hybrid87sg.bindertracker.ui.theme.appBackground
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,6 +100,9 @@ internal fun BinderForm(
     sizeNote: @Composable (BinderSize) -> Unit = {},
     // More settings under the size (Edit binder adds "Collecting" here).
     extra: @Composable () -> Unit = {},
+    // Unfolded: something to show on the right half (Edit binder's live page preview),
+    // given the columns, rows and spine colour being chosen. Null = one column.
+    side: (@Composable (columns: Int, rows: Int, colorHex: String) -> Unit)? = null,
 ) {
     // "rememberSaveable" keeps what you typed even if the phone rotates.
     var name by rememberSaveable { mutableStateOf(initialName) }
@@ -118,6 +122,7 @@ internal fun BinderForm(
             Text(title, style = MaterialTheme.typography.titleLarge)
         }
 
+        Row(Modifier.weight(1f)) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -180,6 +185,12 @@ internal fun BinderForm(
             }
 
             extra()
+        }
+        if (side != null) {
+            Box(Modifier.weight(1f).fillMaxHeight().padding(20.dp), contentAlignment = Alignment.Center) {
+                side(size.columns, size.rows, colorHex)
+            }
+        }
         }
 
         BottomBar {

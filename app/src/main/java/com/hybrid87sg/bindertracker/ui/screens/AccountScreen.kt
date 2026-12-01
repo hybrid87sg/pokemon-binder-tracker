@@ -131,6 +131,9 @@ fun AccountScreen(
     onInstallUpdate: () -> Unit = {},
     onAutoUpdate: (Boolean) -> Unit = {},
     onUpdatesOnMobileData: (Boolean) -> Unit = {},
+    // Me > Your binders: every binder on the shelf; tapping one opens Edit binder.
+    binders: List<com.hybrid87sg.bindertracker.data.Binder> = emptyList(),
+    onEditBinder: ((com.hybrid87sg.bindertracker.data.Binder) -> Unit)? = null,
 ) {
     // Android's own "Save to" and "Open" screens. The person picks where the
     // file goes (Google Drive, Downloads, ...); we get back a link to it.
@@ -166,6 +169,33 @@ fun AccountScreen(
             // Your own app colours and background glitter (opens the colour sheet).
             AppColourRow()
             onOpenCardBack?.let { open -> CardBackRow(open) }
+        }
+    }
+    // Your binders: tap one to change its name, colour, size, cover and page pattern.
+    val yourBinders: @Composable () -> Unit = {
+        if (onEditBinder != null && binders.isNotEmpty()) {
+            SettingsGroup(label = "Your binders") {
+                binders.forEach { b ->
+                    SettingsRow(
+                        title = b.name,
+                        subtitle = buildList {
+                            add("${b.columns}×${b.rows}")
+                            when {
+                                !b.canEdit -> add("View only · page pattern")
+                                !b.isOwner -> add("Shared by ${b.ownerName ?: "a friend"}")
+                                b.memberCount > 1 -> add("Shared with ${b.memberCount - 1}")
+                            }
+                        }.joinToString(" · "),
+                        leading = {
+                            Box(
+                                Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(com.hybrid87sg.bindertracker.ui.components.colorFromHex(b.colorHex)),
+                            )
+                        },
+                        onClick = { onEditBinder(b) },
+                    )
+                }
+            }
         }
     }
     val offline: @Composable () -> Unit = {
@@ -253,11 +283,11 @@ fun AccountScreen(
             if (unfolded) {
                 // Unfolded: two columns side by side.
                 Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(22.dp)) { profile(); fixes(); versionRow() }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(22.dp)) { profile(); yourBinders(); fixes(); versionRow() }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(22.dp)) { appearance(); offline(); Column { backups() } }
                 }
             } else {
-                profile(); appearance(); offline(); Column { backups() }; fixes(); versionRow()
+                profile(); yourBinders(); appearance(); offline(); Column { backups() }; fixes(); versionRow()
             }
         }
     }

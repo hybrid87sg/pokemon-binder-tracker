@@ -1,5 +1,7 @@
 package com.hybrid87sg.bindertracker.ui.screens
 
+import com.hybrid87sg.bindertracker.ui.components.pagePattern
+import androidx.compose.material3.MaterialTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -91,155 +93,155 @@ import kotlin.math.roundToInt
 private enum class PatternColour { Ball, Page }
 
 /**
- * Page pattern: the Poké Balls on this binder's pages, in one panel. Folded,
- * it sits over the bottom of the screen with the page squeezed in above it;
- * unfolded, it pushes in from the right and the page sits on the left. Every
- * change shows live on the page.
+ * Page pattern: the Poké Balls on this binder's pages, as a section of the
+ * Edit binder screen (Me > Your binders). Every change shows straight away in
+ * [PagePatternPreview]; Edit binder saves it with everything else.
  *
  * Ball colour and Page colour open the app's colour rings in a pop-up of
  * their own (the same rings as App colour).
  *
- * Saved straight away, on this phone only, for this binder.
+ * Kept on this phone only, for this binder.
  */
 @Composable
-fun BoxScope.PagePatternEditor(
+fun PagePatternSection(
     pattern: PagePattern,
     onChange: (PagePattern) -> Unit,
-    onDone: () -> Unit,
-    // 0 = out of sight, 1 = fully in.
-    progress: Float,
-    wide: Boolean,
-    panelSize: Dp,
+    modifier: Modifier = Modifier,
+    // A page preview inside the section (folded). Unfolded, Edit binder shows it on the right instead.
+    preview: (@Composable () -> Unit)? = null,
 ) {
     var picking by remember { mutableStateOf<PatternColour?>(null) }
-    val shape = if (wide) RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    PatternPanel(
-        pattern = pattern,
-        onChange = onChange,
-        onDone = onDone,
-        onPickColour = { picking = it },
-        modifier = (if (wide) {
-            Modifier.align(Alignment.TopEnd).width(panelSize).fillMaxSize()
-                // Slides in from the right edge, pushing the page over as it comes.
-                .graphicsLayer { translationX = (1f - progress) * size.width }
-        } else {
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelSize)
-                .graphicsLayer { translationY = (1f - progress) * size.height * 1.05f }
-        })
-            .shadow(16.dp, shape, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
-            .clip(shape)
-            .background(AppColors.Surface),
-        wide = wide,
-    )
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(AppColors.Surface).border(1.dp, AppColors.Border, shape).padding(14.dp),
+    ) {
+        Text("Page pattern", style = MaterialTheme.typography.titleMedium)
+        Text("The Poké Balls behind your cards. This binder, on this phone only.", style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+        if (preview != null) {
+            Spacer(Modifier.height(12.dp))
+            preview()
+        }
+        PatternControls(pattern, onChange, onPickColour = { picking = it })
+    }
     picking?.let { role ->
-        ColourPopup(
-            role = role,
-            pattern = pattern,
-            onChange = onChange,
-            onClose = { picking = null },
-        )
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { picking = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            ColourPopup(
+                role = role,
+                pattern = pattern,
+                onChange = onChange,
+                onClose = { picking = null },
+            )
+        }
+    }
+}
+
+/**
+ * A little binder page showing [pattern], with empty pockets laid out like the
+ * binder's ([columns] × [rows]) and framed in the binder's colour.
+ */
+@Composable
+fun PagePatternPreview(pattern: PagePattern, columns: Int, rows: Int, frame: Color, modifier: Modifier = Modifier) {
+    val cols = columns.coerceAtLeast(1)
+    val rws = rows.coerceAtLeast(1)
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val shape = RoundedCornerShape(12.dp)
+        Column(
+            Modifier
+                .widthIn(max = 300.dp)
+                .fillMaxWidth()
+                .clip(shape)
+                .border(4.dp, frame, shape)
+                .pagePattern(pattern)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            repeat(rws) { r ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(cols) { c ->
+                        val pocket = RoundedCornerShape(5.dp)
+                        Box(
+                            Modifier.weight(1f).aspectRatio(0.716f).clip(pocket)
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), pocket),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun PatternPanel(
+private fun ColumnScope.PatternControls(
     pattern: PagePattern,
     onChange: (PagePattern) -> Unit,
-    onDone: () -> Unit,
     onPickColour: (PatternColour) -> Unit,
-    modifier: Modifier,
-    wide: Boolean,
 ) {
     val haptics = LocalHapticFeedback.current
-    Column(modifier) {
-        if (!wide) {
-            Box(Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally).size(36.dp, 4.dp).clip(CircleShape).background(AppColors.Muted.copy(alpha = 0.4f)))
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = if (wide) 18.dp else 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Page pattern", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = AppColors.Ink)
-                Text("This binder, on this phone only", fontSize = 12.sp, color = AppColors.Muted)
-            }
-            val press = remember { MutableInteractionSource() }
-            Button(
-                onClick = onDone,
-                interactionSource = press,
-                modifier = Modifier.heightIn(min = 40.dp).pressSquish(press),
-                shape = RoundedCornerShape(percent = 50),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Accent, contentColor = AppColors.White),
-            ) { Text("Done", fontWeight = FontWeight.Bold, fontSize = 14.sp) }
-        }
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
-        ) {
-            GroupTitle("Ball style")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BallStyle.entries.forEach { style ->
-                    StyleOption(
-                        sample = pattern.copy(style = style, drift = false),
-                        label = style.label,
-                        picked = pattern.style == style,
-                        onPick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onChange(pattern.copy(style = style)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Group {
-                ColourRow("Ball colour", PagePatternMath.nameFor(pattern.ball, page = false), ballOrb(pattern.ball)) { onPickColour(PatternColour.Ball) }
-                ColourRow("Page colour", PagePatternMath.nameFor(BallColour.Pick(pattern.page), page = true), Brush.linearGradient(listOf(pattern.pageColor(), pattern.pageColor()))) { onPickColour(PatternColour.Page) }
-            }
-            LabelledSlider("Size", PagePatternMath.sizeWord(pattern.size), pattern.size.toFloat(), PagePatternMath.SIZE_MIN.toFloat()..PagePatternMath.SIZE_MAX.toFloat()) {
-                onChange(pattern.copy(size = it.roundToInt()))
-            }
-            LabelledSlider("Spacing", PagePatternMath.gapWord(pattern.gap), pattern.gap.toFloat(), PagePatternMath.GAP_MIN.toFloat()..PagePatternMath.GAP_MAX.toFloat()) {
-                onChange(pattern.copy(gap = it.roundToInt()))
-            }
-            LabelledSlider("Tilt", if (pattern.mixTilt) "Mixed" else "${pattern.tilt}°", pattern.tilt.toFloat(), -90f..90f, enabled = !pattern.mixTilt) {
-                // Clicks onto straight when it comes close.
-                val t = it.roundToInt().let { v -> if (kotlin.math.abs(v) <= 3) 0 else v }
-                onChange(pattern.copy(tilt = t))
-            }
-            SwitchRow("Mix up the tilt", "Every ball gets its own angle", pattern.mixTilt) { onChange(pattern.copy(mixTilt = it)) }
-            GroupTitle("Pattern")
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(AppColors.Surface2).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                BallLayout.entries.forEach { layout ->
-                    val on = pattern.layout == layout
-                    Box(
-                        Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(50))
-                            .background(if (on) AppColors.Surface else Color.Transparent)
-                            .clickable { onChange(pattern.copy(layout = layout)) }
-                            .semantics { selected = on; role = Role.RadioButton },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(layout.label, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = if (on) AppColors.Ink else AppColors.Muted)
-                    }
-                }
-            }
-            LabelledSlider("Strength", "${(pattern.strength * 100).roundToInt()}%", pattern.strength, PagePatternMath.STRENGTH_MIN..PagePatternMath.STRENGTH_MAX) {
-                onChange(pattern.copy(strength = (it * 100).roundToInt() / 100f))
-            }
-            SwitchRow("Slow drift", "The balls glide slowly across the page", pattern.drift) { onChange(pattern.copy(drift = it)) }
-            Spacer(Modifier.height(12.dp))
-            val resetPress = remember { MutableInteractionSource() }
-            OutlinedButton(
-                onClick = { onChange(PagePattern()) },
-                interactionSource = resetPress,
-                modifier = Modifier.fillMaxWidth().height(48.dp).pressSquish(resetPress),
-                shape = RoundedCornerShape(percent = 50),
-                border = BorderStroke(2.dp, AppColors.Ink),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Ink),
-            ) { Text("Reset to the original look", fontWeight = FontWeight.Bold, fontSize = 14.sp) }
-            Spacer(Modifier.height(18.dp))
-            Spacer(Modifier.navigationBarsPadding())
+    GroupTitle("Ball style")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BallStyle.entries.forEach { style ->
+            StyleOption(
+                sample = pattern.copy(style = style, drift = false),
+                label = style.label,
+                picked = pattern.style == style,
+                onPick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onChange(pattern.copy(style = style)) },
+                modifier = Modifier.weight(1f),
+            )
         }
     }
+    Spacer(Modifier.height(12.dp))
+    Group {
+        ColourRow("Ball colour", PagePatternMath.nameFor(pattern.ball, page = false), ballOrb(pattern.ball)) { onPickColour(PatternColour.Ball) }
+        ColourRow("Page colour", PagePatternMath.nameFor(BallColour.Pick(pattern.page), page = true), Brush.linearGradient(listOf(pattern.pageColor(), pattern.pageColor()))) { onPickColour(PatternColour.Page) }
+    }
+    LabelledSlider("Size", PagePatternMath.sizeWord(pattern.size), pattern.size.toFloat(), PagePatternMath.SIZE_MIN.toFloat()..PagePatternMath.SIZE_MAX.toFloat()) {
+        onChange(pattern.copy(size = it.roundToInt()))
+    }
+    LabelledSlider("Spacing", PagePatternMath.gapWord(pattern.gap), pattern.gap.toFloat(), PagePatternMath.GAP_MIN.toFloat()..PagePatternMath.GAP_MAX.toFloat()) {
+        onChange(pattern.copy(gap = it.roundToInt()))
+    }
+    LabelledSlider("Tilt", if (pattern.mixTilt) "Mixed" else "${pattern.tilt}°", pattern.tilt.toFloat(), -90f..90f, enabled = !pattern.mixTilt) {
+        // Clicks onto straight when it comes close.
+        val t = it.roundToInt().let { v -> if (kotlin.math.abs(v) <= 3) 0 else v }
+        onChange(pattern.copy(tilt = t))
+    }
+    SwitchRow("Mix up the tilt", "Every ball gets its own angle", pattern.mixTilt) { onChange(pattern.copy(mixTilt = it)) }
+    GroupTitle("Pattern")
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(AppColors.Surface2).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        BallLayout.entries.forEach { layout ->
+            val on = pattern.layout == layout
+            Box(
+                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(50))
+                    .background(if (on) AppColors.Surface else Color.Transparent)
+                    .clickable { onChange(pattern.copy(layout = layout)) }
+                    .semantics { selected = on; role = Role.RadioButton },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(layout.label, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = if (on) AppColors.Ink else AppColors.Muted)
+            }
+        }
+    }
+    LabelledSlider("Strength", "${(pattern.strength * 100).roundToInt()}%", pattern.strength, PagePatternMath.STRENGTH_MIN..PagePatternMath.STRENGTH_MAX) {
+        onChange(pattern.copy(strength = (it * 100).roundToInt() / 100f))
+    }
+    SwitchRow("Slow drift", "The balls glide slowly across the page", pattern.drift) { onChange(pattern.copy(drift = it)) }
+    Spacer(Modifier.height(12.dp))
+    val resetPress = remember { MutableInteractionSource() }
+    OutlinedButton(
+        onClick = { onChange(PagePattern()) },
+        interactionSource = resetPress,
+        modifier = Modifier.fillMaxWidth().height(48.dp).pressSquish(resetPress),
+        shape = RoundedCornerShape(percent = 50),
+        border = BorderStroke(2.dp, AppColors.Ink),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Ink),
+    ) { Text("Reset to the original look", fontWeight = FontWeight.Bold, fontSize = 14.sp) }
 }
 
 /** A little square of the page drawn with one ball style. */
