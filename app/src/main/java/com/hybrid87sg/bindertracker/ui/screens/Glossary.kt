@@ -98,12 +98,14 @@ fun GlossaryPopup(
                 .padding(horizontal = 12.dp, vertical = 18.dp),
             contentAlignment = Alignment.Center,
         ) {
+            // Unfolded: a wider window with 6 tiles a row (4 when folded).
+            val wideWindow = maxWidth >= 600.dp
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = AppColors.Paper,
                 shadowElevation = 16.dp,
                 modifier = Modifier
-                    .widthIn(max = if (maxWidth >= 600.dp) 720.dp else 520.dp)
+                    .widthIn(max = if (wideWindow) 720.dp else 520.dp)
                     .fillMaxWidth()
                     .heightIn(max = maxHeight * 0.88f)
                     .graphicsLayer {
@@ -124,8 +126,7 @@ fun GlossaryPopup(
                         onDismiss = onDismiss,
                     )
                     HorizontalDivider(color = AppColors.Border)
-                    // 4 tiles a row folded, 6 when the phone is unfolded.
-                    val perRow = if (maxWidth >= 600.dp) 6 else 4
+                    val perRow = if (wideWindow) 6 else 4
                     val rows = pages.withIndex().chunked(perRow)
                     val listState = rememberLazyListState(
                         // Start with the page you're on in view (the strip on top is item 0).
