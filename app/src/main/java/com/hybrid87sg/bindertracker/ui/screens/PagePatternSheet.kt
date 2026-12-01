@@ -181,67 +181,67 @@ private fun ColumnScope.PatternControls(
     onPickColour: (PatternColour) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-            GroupTitle("Ball style")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BallStyle.entries.forEach { style ->
-                    StyleOption(
-                        sample = pattern.copy(style = style, drift = false),
-                        label = style.label,
-                        picked = pattern.style == style,
-                        onPick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onChange(pattern.copy(style = style)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Group {
-                ColourRow("Ball colour", PagePatternMath.nameFor(pattern.ball, page = false), ballOrb(pattern.ball)) { onPickColour(PatternColour.Ball) }
-                ColourRow("Page colour", PagePatternMath.nameFor(BallColour.Pick(pattern.page), page = true), Brush.linearGradient(listOf(pattern.pageColor(), pattern.pageColor()))) { onPickColour(PatternColour.Page) }
-            }
-            LabelledSlider("Size", PagePatternMath.sizeWord(pattern.size), pattern.size.toFloat(), PagePatternMath.SIZE_MIN.toFloat()..PagePatternMath.SIZE_MAX.toFloat()) {
-                onChange(pattern.copy(size = it.roundToInt()))
-            }
-            LabelledSlider("Spacing", PagePatternMath.gapWord(pattern.gap), pattern.gap.toFloat(), PagePatternMath.GAP_MIN.toFloat()..PagePatternMath.GAP_MAX.toFloat()) {
-                onChange(pattern.copy(gap = it.roundToInt()))
-            }
-            LabelledSlider("Tilt", if (pattern.mixTilt) "Mixed" else "${pattern.tilt}°", pattern.tilt.toFloat(), -90f..90f, enabled = !pattern.mixTilt) {
-                // Clicks onto straight when it comes close.
-                val t = it.roundToInt().let { v -> if (kotlin.math.abs(v) <= 3) 0 else v }
-                onChange(pattern.copy(tilt = t))
-            }
-            SwitchRow("Mix up the tilt", "Every ball gets its own angle", pattern.mixTilt) { onChange(pattern.copy(mixTilt = it)) }
-            GroupTitle("Pattern")
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(AppColors.Surface2).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+    GroupTitle("Ball style")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BallStyle.entries.forEach { style ->
+            StyleOption(
+                sample = pattern.copy(style = style, drift = false),
+                label = style.label,
+                picked = pattern.style == style,
+                onPick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onChange(pattern.copy(style = style)) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Group {
+        ColourRow("Ball colour", PagePatternMath.nameFor(pattern.ball, page = false), ballOrb(pattern.ball)) { onPickColour(PatternColour.Ball) }
+        ColourRow("Page colour", PagePatternMath.nameFor(BallColour.Pick(pattern.page), page = true), Brush.linearGradient(listOf(pattern.pageColor(), pattern.pageColor()))) { onPickColour(PatternColour.Page) }
+    }
+    LabelledSlider("Size", PagePatternMath.sizeWord(pattern.size), pattern.size.toFloat(), PagePatternMath.SIZE_MIN.toFloat()..PagePatternMath.SIZE_MAX.toFloat()) {
+        onChange(pattern.copy(size = it.roundToInt()))
+    }
+    LabelledSlider("Spacing", PagePatternMath.gapWord(pattern.gap), pattern.gap.toFloat(), PagePatternMath.GAP_MIN.toFloat()..PagePatternMath.GAP_MAX.toFloat()) {
+        onChange(pattern.copy(gap = it.roundToInt()))
+    }
+    LabelledSlider("Tilt", if (pattern.mixTilt) "Mixed" else "${pattern.tilt}°", pattern.tilt.toFloat(), -90f..90f, enabled = !pattern.mixTilt) {
+        // Clicks onto straight when it comes close.
+        val t = it.roundToInt().let { v -> if (kotlin.math.abs(v) <= 3) 0 else v }
+        onChange(pattern.copy(tilt = t))
+    }
+    SwitchRow("Mix up the tilt", "Every ball gets its own angle", pattern.mixTilt) { onChange(pattern.copy(mixTilt = it)) }
+    GroupTitle("Pattern")
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(AppColors.Surface2).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        BallLayout.entries.forEach { layout ->
+            val on = pattern.layout == layout
+            Box(
+                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(50))
+                    .background(if (on) AppColors.Surface else Color.Transparent)
+                    .clickable { onChange(pattern.copy(layout = layout)) }
+                    .semantics { selected = on; role = Role.RadioButton },
+                contentAlignment = Alignment.Center,
             ) {
-                BallLayout.entries.forEach { layout ->
-                    val on = pattern.layout == layout
-                    Box(
-                        Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(50))
-                            .background(if (on) AppColors.Surface else Color.Transparent)
-                            .clickable { onChange(pattern.copy(layout = layout)) }
-                            .semantics { selected = on; role = Role.RadioButton },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(layout.label, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = if (on) AppColors.Ink else AppColors.Muted)
-                    }
-                }
+                Text(layout.label, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = if (on) AppColors.Ink else AppColors.Muted)
             }
-            LabelledSlider("Strength", "${(pattern.strength * 100).roundToInt()}%", pattern.strength, PagePatternMath.STRENGTH_MIN..PagePatternMath.STRENGTH_MAX) {
-                onChange(pattern.copy(strength = (it * 100).roundToInt() / 100f))
-            }
-            SwitchRow("Slow drift", "The balls glide slowly across the page", pattern.drift) { onChange(pattern.copy(drift = it)) }
-            Spacer(Modifier.height(12.dp))
-            val resetPress = remember { MutableInteractionSource() }
-            OutlinedButton(
-                onClick = { onChange(PagePattern()) },
-                interactionSource = resetPress,
-                modifier = Modifier.fillMaxWidth().height(48.dp).pressSquish(resetPress),
-                shape = RoundedCornerShape(percent = 50),
-                border = BorderStroke(2.dp, AppColors.Ink),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Ink),
-            ) { Text("Reset to the original look", fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+        }
+    }
+    LabelledSlider("Strength", "${(pattern.strength * 100).roundToInt()}%", pattern.strength, PagePatternMath.STRENGTH_MIN..PagePatternMath.STRENGTH_MAX) {
+        onChange(pattern.copy(strength = (it * 100).roundToInt() / 100f))
+    }
+    SwitchRow("Slow drift", "The balls glide slowly across the page", pattern.drift) { onChange(pattern.copy(drift = it)) }
+    Spacer(Modifier.height(12.dp))
+    val resetPress = remember { MutableInteractionSource() }
+    OutlinedButton(
+        onClick = { onChange(PagePattern()) },
+        interactionSource = resetPress,
+        modifier = Modifier.fillMaxWidth().height(48.dp).pressSquish(resetPress),
+        shape = RoundedCornerShape(percent = 50),
+        border = BorderStroke(2.dp, AppColors.Ink),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.Ink),
+    ) { Text("Reset to the original look", fontWeight = FontWeight.Bold, fontSize = 14.sp) }
 }
 
 /** A little square of the page drawn with one ball style. */
