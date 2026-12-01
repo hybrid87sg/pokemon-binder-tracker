@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -201,8 +202,9 @@ private fun PictureCheckDialog(
                 Image(
                     picture.asImageBitmap(),
                     contentDescription = "The picture you chose",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.width(96.dp).clip(RoundedCornerShape(6.dp)),
+                    // The whole card, at card shape (not cut off at the sides).
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.width(96.dp).aspectRatio(63f / 88f).clip(RoundedCornerShape(6.dp)),
                 )
             }
             when {
@@ -221,7 +223,7 @@ private fun PictureCheckDialog(
                     Title(
                         when (r.outcome) {
                             PictureCheck.Outcome.Match -> "This is the right card"
-                            PictureCheck.Outcome.Unsure -> "Couldn't read everything"
+                            PictureCheck.Outcome.Unsure -> if (r.number == PictureCheck.Mark.Wrong) "Different number" else "Couldn't read everything"
                             PictureCheck.Outcome.NotThisCard -> "This isn't ${card.name}"
                         },
                     )
@@ -247,7 +249,11 @@ private fun PictureCheckDialog(
                         }
                         PictureCheck.Outcome.Unsure -> {
                             Text(
-                                "Nothing disagrees, but one part is hard to read. Try a sharper picture, or use it anyway.",
+                                if (r.number == PictureCheck.Mark.Wrong) {
+                                    "The name matches but the number is different. Reprint sets often show the original card's number. If this is the right card, use it."
+                                } else {
+                                    "Nothing disagrees, but one part is hard to read. Try a sharper picture, or use it anyway."
+                                },
                                 color = AppColors.Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
                             )
                             PrimaryButton("Try another", onTryAgain)
