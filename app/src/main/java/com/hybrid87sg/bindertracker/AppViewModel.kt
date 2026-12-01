@@ -48,8 +48,10 @@ import com.hybrid87sg.bindertracker.scan.DetailMatcher
 import com.hybrid87sg.bindertracker.scan.ExpansionStreak
 import com.hybrid87sg.bindertracker.scan.GuessPicker
 import com.hybrid87sg.bindertracker.scan.PageReader
+import com.hybrid87sg.bindertracker.scan.PictureChecker
 import com.hybrid87sg.bindertracker.scan.PocketMatcher
 import com.hybrid87sg.bindertracker.scan.ReadCard
+import com.hybrid87sg.bindertracker.sync.CardPictureSync
 import com.hybrid87sg.bindertracker.sync.CloudSync
 import com.hybrid87sg.bindertracker.sync.InviteCodes
 import com.hybrid87sg.bindertracker.sync.InvitePreview
@@ -180,6 +182,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Who each binder is shared with, by binder ID. */
     val sharing: StateFlow<Map<String, SharingInfo>> = cloud.sharing
 
+    /** Your own card pictures, kept in your Google account (see CardPictureSync). */
+    private val cardPictureSync = CardPictureSync(app, viewModelScope) { id ->
+        OwnPhotos.isChosen(app, id) || cardIndex.get(id)?.imageUrl == null
+    }
+
     /** Why online saving isn't working right now, or null. */
     val syncProblem: StateFlow<String?> = cloud.problem
 
@@ -201,9 +208,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             if (moved == 1) "1 binder added to your account." else "$moved binders added to your account."
                     }
                     cloud.start(u)
+                    cardPictureSync.start(u)
                     if (moved > 0) cloud.uploadMissing()
                 } else {
                     cloud.stop()
+                    cardPictureSync.stop()
+                }
+            }
+        }
+        // Pictures from everyone you share a binder with (yours still come first).
+        viewModelScope.launch {
+            combine(user, cloud.sharing) { u, sharing -> u to sharing }.collect { (u, sharing) ->
+                if (u != null && !u.isLocalOnly) {
+                    cardPictureSync.watchFriends(sharing.values.flatMap { info -> info.members.map { it.uid } }.toSet())
                 }
             }
         }
@@ -683,6 +700,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 OwnPhotos.save(getApplication(), cardId, flat)
             }
         }
+        cardPictureSync.changed()
+    }
+
+    // ---- Use my picture (card screen) ----
+
+    /**
+     * Checks that the picture at [uri] really is [card] (card shape, number,
+     * name; see PictureCheck). Null if the picture couldn't be opened.
+     */
+    suspend fun checkMyPicture(card: Card, uri: Uri): PictureChecker.Checked? =
+        PictureChecker.check(getApplication(), uri, card.number, card.name)
+
+    /** Keeps a checked picture as [cardId]'s picture, and in your account. */
+    fun useMyPicture(cardId: String, picture: Bitmap) {
+        viewModelScope.launch {
+            withContext(Dispatchers.Default) { OwnPhotos.save(getApplication(), cardId, picture, chosen = true) }
+            cardPictureSync.changed()
+        }
+    }
+
+    /** Removes your picture of [cardId], here and in your account. Returns it, for Undo. */
+    fun removeMyPicture(cardId: String): Bitmap? {
+        val old = OwnPhotos.find(getApplication(), cardId)?.let { runCatching { android.graphics.BitmapFactory.decodeFile(it.path) }.getOrNull() }
+        OwnPhotos.remove(getApplication(), cardId)
+        cardPictureSync.changed()
+        return old
     }
 
     /** A pocket whose menu should open by itself (after scanning one card it wasn't sure about). */

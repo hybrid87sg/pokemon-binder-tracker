@@ -1,0 +1,70 @@
+package com.hybrid87sg.bindertracker
+
+import com.hybrid87sg.bindertracker.scan.PictureCheck
+import com.hybrid87sg.bindertracker.scan.PictureCheck.Mark
+import com.hybrid87sg.bindertracker.scan.PictureCheck.Outcome
+import com.hybrid87sg.bindertracker.scan.TextLine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PictureCheckTest {
+    // A card about 400 × 560 pixels: name at the top, number at the bottom.
+    private fun line(text: String, top: Int) = TextLine(text, 20, top, 300, top + 20)
+
+    @Test fun rightCardMatches() {
+        val r = PictureCheck.judge(listOf(line("BASIC Pikachu HP 60", 20), line("Thunder Shock 20", 350), line("017/088", 530)), "017", "Pikachu")
+        assertEquals(Mark.Ok, r.number)
+        assertEquals(Mark.Ok, r.name)
+        assertEquals(Outcome.Match, r.outcome)
+        assertEquals("017/088", r.readNumber)
+    }
+
+    @Test fun otherCardIsRefused() {
+        val r = PictureCheck.judge(listOf(line("Bulbasaur 70HP", 20), line("001/165", 530)), "017", "Pikachu")
+        assertEquals(Mark.Wrong, r.number)
+        assertEquals(Mark.Wrong, r.name)
+        assertEquals(Outcome.NotThisCard, r.outcome)
+    }
+
+    @Test fun sameNameButOtherNumberIsRefused() {
+        val r = PictureCheck.judge(listOf(line("Pikachu", 20), line("025/198", 530)), "017", "Pikachu")
+        assertEquals(Outcome.NotThisCard, r.outcome)
+    }
+
+    @Test fun blurryNumberIsUnsure() {
+        val r = PictureCheck.judge(listOf(line("Pikachu", 20)), "017", "Pikachu")
+        assertEquals(Mark.Unread, r.number)
+        assertEquals(Outcome.Unsure, r.outcome)
+    }
+
+    @Test fun japaneseNameWithRightNumberIsUnsure() {
+        val r = PictureCheck.judge(listOf(line("ピカチュウ", 20), line("017/088", 530)), "017", "Pikachu")
+        assertEquals(Mark.Ok, r.number)
+        assertEquals(Outcome.Unsure, r.outcome)
+    }
+
+    @Test fun nothingReadIsRefused() {
+        assertEquals(Outcome.NotThisCard, PictureCheck.judge(emptyList(), "017", "Pikachu").outcome)
+        assertEquals(Outcome.NotThisCard, PictureCheck.noCard.outcome)
+    }
+
+    @Test fun numbersAndNames() {
+        assertTrue(PictureCheck.sameNumber("017", "17"))
+        assertTrue(PictureCheck.sameNumber("TG05", "TG5"))
+        assertTrue(PictureCheck.sameNumber("SV107", "sv107"))
+        assertFalse(PictureCheck.sameNumber("018", "17"))
+        assertTrue(PictureCheck.sameName("Flabébé", "Flabebe"))
+        assertTrue(PictureCheck.sameName("Charizard ex", "Charizard ex"))
+        assertTrue(PictureCheck.sameName("Charlzard", "Charizard"))
+        assertFalse(PictureCheck.sameName("Bulbasaur", "Pikachu"))
+    }
+
+    @Test fun cardShape() {
+        assertTrue(PictureCheck.isCardShaped(630, 880))
+        assertTrue(PictureCheck.isCardShaped(734, 1024))
+        assertFalse(PictureCheck.isCardShaped(1080, 1920))
+        assertFalse(PictureCheck.isCardShaped(1000, 1000))
+    }
+}

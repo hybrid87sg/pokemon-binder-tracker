@@ -93,6 +93,7 @@ import com.hybrid87sg.bindertracker.pokedex.PokedexInfo
 import com.hybrid87sg.bindertracker.tcgdex.MarketPrice
 import com.hybrid87sg.bindertracker.ui.components.BackButton
 import com.hybrid87sg.bindertracker.ui.components.CardImage
+import com.hybrid87sg.bindertracker.ui.components.PictureFrom
 import com.hybrid87sg.bindertracker.ui.components.holoTilt
 import com.hybrid87sg.bindertracker.ui.components.isShinyRarity
 import com.hybrid87sg.bindertracker.ui.components.rememberPhoneTilt
@@ -167,6 +168,8 @@ fun CardRoute(
     // Pokédex facts for a National Pokédex number, and the names of the cards in your binders.
     loadPokedex: suspend (Int) -> Result<PokedexInfo> = { Result.failure(IllegalStateException()) },
     loadOwnedNames: suspend () -> Set<String> = { emptySet() },
+    // "Use my picture" for cards with no picture (null = not offered).
+    myPicture: MyPictureActions? = null,
 ) {
     val items = browse.items
     var index by rememberSaveable { mutableIntStateOf(browse.start.coerceIn(0, (items.size - 1).coerceAtLeast(0))) }
@@ -226,6 +229,7 @@ fun CardRoute(
         dexSlots = dexIds.map { DexSlot(it, dex[it], dexFailed[it] == true) },
         onDexRetry = { dexAttempt++ },
         ownedNames = ownedNames,
+        myPicture = myPicture,
     )
 }
 
@@ -277,8 +281,11 @@ fun CardScreen(
     dexSlots: List<DexSlot> = emptyList(),
     onDexRetry: () -> Unit = {},
     ownedNames: Set<String> = emptySet(),
+    myPicture: MyPictureActions? = null,
 ) {
     var fullScreen by remember { mutableStateOf(false) }
+    // Which picture the card is showing: the website's, yours, a friend's, or none yet.
+    var pictureFrom by remember(card.id) { mutableStateOf(PictureFrom.Website) }
     // Folded, the Pokédex box is one line until you tap it (and stays open as you swipe).
     var dexOpen by rememberSaveable { mutableStateOf(false) }
     val config = LocalConfiguration.current
@@ -349,6 +356,8 @@ fun CardScreen(
             sweep.animateTo(1f, tween(1100, easing = Motion.Ease))
         }
     }
+    // Use my picture: the photo picker, the check and the Undo note (see MyPicture.kt).
+    val myPictureState = rememberMyPicture(card, myPicture)
     val picture = @Composable { modifier: Modifier ->
         Box(
             modifier.cardFlight(flightKey).graphicsLayer {
@@ -376,7 +385,10 @@ fun CardScreen(
                 cardId = card.id,
                 // Missing cards are grey in lists and pockets, but here, in the
                 // card view, you see them in full colour.
+                noPicture = myPictureState?.let { state -> { UseMyPictureButton(state.pick) } },
+                onShowing = { pictureFrom = it },
             )
+            if (!showingBack) YourPictureChip(pictureFrom, Modifier.matchParentSize())
             if (showingBack) {
                 // Seen from behind the picture would be mirrored, so flip it back.
                 CardBack(Modifier.matchParentSize().graphicsLayer { scaleX = -1f }.clip(RoundedCornerShape(10.dp)))
@@ -429,6 +441,7 @@ fun CardScreen(
                         }
                     }
                     position?.let { PositionLine(it) }
+                    myPictureState?.let { MyPictureRow(pictureFrom, it) }
                 }
                 // Right half: name, set and prices. Only this side scrolls.
                 Column(
@@ -450,12 +463,14 @@ fun CardScreen(
                         if (position != null) ArrowButton("Next card", forward = true, enabled = canNext) { move(1) }
                     }
                     position?.let { PositionLine(it) }
+                    myPictureState?.let { MyPictureRow(pictureFrom, it) }
                 }
                 info()
             }
         }
     }
     if (fullScreen) FullScreenCard(card, fitHeight = open, shiny = shiny) { fullScreen = false }
+    MyPictureNote(myPictureState)
 }
 
 /** A round arrow button beside the card. Faded at the first or last card. */
