@@ -21,9 +21,8 @@ import kotlinx.coroutines.withContext
 object PictureChecker {
     // Big enough for the small card number to be readable.
     private const val MAX_SIDE = 2000
-    // Sizes the card is enlarged to before reading (see check).
+    // Height the card is enlarged to before reading (see check).
     private const val WHOLE_HEIGHT = 1600
-    private const val STRIP_WIDTH = 2400
 
     /** The checked picture: [card] is the card cut out and straightened (null if none was found). */
     class Checked(val result: PictureCheck.Result, val card: Bitmap?)
@@ -37,13 +36,9 @@ object PictureChecker {
         } ?: return Checked(PictureCheck.noCard, null)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         val lines = try {
-            // The card number is printed very small. On a saved picture it can be
-            // only a few pixels tall, too small for the text reader, which then
-            // misreads digits. So the card is read twice: enlarged as a whole
-            // (for the name), and its bottom strip enlarged a lot more (for the number).
+            // Small saved pictures are enlarged first, so the text is big enough to read.
             val whole = withContext(Dispatchers.Default) { enlarge(card, WHOLE_HEIGHT) }
-            val bottom = withContext(Dispatchers.Default) { bottomStrip(card) }
-            read(recognizer, whole) + (bottom?.let { read(recognizer, it, topOffset = whole.height) } ?: emptyList())
+            read(recognizer, whole)
         } finally {
             recognizer.close()
         }
@@ -67,14 +62,6 @@ object PictureChecker {
         val width = (picture.width.toLong() * height / picture.height).toInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(picture, width, height, true)
     }
-
-    /** The bottom 14% of the card (where the number is), enlarged so the number is easy to read. */
-    private fun bottomStrip(card: Bitmap): Bitmap? = runCatching {
-        val top = (card.height * 0.86f).toInt()
-        val strip = Bitmap.createBitmap(card, 0, top, card.width, card.height - top)
-        val scale = (STRIP_WIDTH.toFloat() / strip.width).coerceAtLeast(1f)
-        if (scale == 1f) strip else Bitmap.createScaledBitmap(strip, STRIP_WIDTH, (strip.height * scale).toInt().coerceAtLeast(1), true)
-    }.getOrNull()
 
     /** The picked picture, the right way up and no bigger than [MAX_SIDE]. */
     private fun load(context: Context, uri: Uri): Bitmap? = runCatching {

@@ -59,7 +59,7 @@ import kotlinx.coroutines.launch
 /**
  * "Use my picture" on the card screen: for a card with no picture anywhere,
  * pick one from your phone. The app checks it really is this card (card
- * shape, number and name, see PictureCheck) before using it.
+ * shape and name, see PictureCheck) before using it.
  * Prototype: project files card-own-art/mockup.html.
  */
 class MyPictureActions(
@@ -223,18 +223,11 @@ private fun PictureCheckDialog(
                     Title(
                         when (r.outcome) {
                             PictureCheck.Outcome.Match -> "This is the right card"
-                            PictureCheck.Outcome.Unsure -> if (r.number == PictureCheck.Mark.Wrong) "Different number" else "Couldn't read everything"
+                            PictureCheck.Outcome.Unsure -> "Couldn't read the name"
                             PictureCheck.Outcome.NotThisCard -> "This isn't ${card.name}"
                         },
                     )
                     CheckLine("Card shape", r.shape, if (r.shape == PictureCheck.Mark.Ok) "Found" else "No card found in the picture")
-                    CheckLine("Number", r.number, when (r.number) {
-                        PictureCheck.Mark.Ok -> "Reads ${r.readNumber ?: card.number}"
-                        PictureCheck.Mark.Wrong -> "Reads ${r.readNumber}, expected ${card.number}"
-                        PictureCheck.Mark.Unread -> r.readNumber?.let { "Not clear (reads $it), expected ${card.number}" }
-                            ?: "Couldn't read it, expected ${card.number}"
-                        PictureCheck.Mark.Skipped -> "Not checked"
-                    })
                     CheckLine("Name", r.name, when (r.name) {
                         PictureCheck.Mark.Ok -> "Reads \"${r.readName ?: card.name}\""
                         PictureCheck.Mark.Wrong -> "Reads \"${r.readName}\", expected \"${card.name}\""
@@ -249,11 +242,7 @@ private fun PictureCheckDialog(
                         }
                         PictureCheck.Outcome.Unsure -> {
                             Text(
-                                if (r.number == PictureCheck.Mark.Wrong) {
-                                    "The name matches but the number is different. Reprint sets often show the original card's number. If this is the right card, use it."
-                                } else {
-                                    "Nothing disagrees, but one part is hard to read. Try a sharper picture, or use it anyway."
-                                },
+                                "The name is hard to read (or not in English letters). Try a sharper picture, or use it anyway.",
                                 color = AppColors.Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
                             )
                             PrimaryButton("Try another", onTryAgain)
@@ -261,7 +250,7 @@ private fun PictureCheckDialog(
                         }
                         PictureCheck.Outcome.NotThisCard -> {
                             Text(
-                                "Pick a picture of this exact card, with its number showing.",
+                                "Pick a picture of this card, with its name showing.",
                                 color = AppColors.Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
                             )
                             PrimaryButton("Try another picture", onTryAgain)

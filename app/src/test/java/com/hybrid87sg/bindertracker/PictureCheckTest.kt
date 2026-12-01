@@ -23,33 +23,32 @@ class PictureCheckTest {
 
     @Test fun otherCardIsRefused() {
         val r = PictureCheck.judge(listOf(line("Bulbasaur 70HP", 20), line("001/165", 530)), "017", "Pikachu")
-        assertEquals(Mark.Wrong, r.number)
         assertEquals(Mark.Wrong, r.name)
         assertEquals(Outcome.NotThisCard, r.outcome)
     }
 
-    @Test fun sameNameButOtherNumberIsUnsure() {
+    @Test fun sameNameButOtherNumberMatches() {
         // Classic Collection reprints show the original number: Uxie 43/146, listed as 010.
         val r = PictureCheck.judge(listOf(line("Uxie w.55", 20), line("43/146", 530)), "010", "Uxie")
         assertEquals(Mark.Wrong, r.number)
         assertEquals(Mark.Ok, r.name)
-        assertEquals(Outcome.Unsure, r.outcome)
+        assertEquals(Outcome.Match, r.outcome)
     }
 
-    @Test fun blurryNumberIsUnsure() {
+    @Test fun blurryNumberStillMatches() {
         val r = PictureCheck.judge(listOf(line("Pikachu", 20)), "017", "Pikachu")
         assertEquals(Mark.Unread, r.number)
-        assertEquals(Outcome.Unsure, r.outcome)
+        assertEquals(Outcome.Match, r.outcome)
     }
 
-    @Test fun japaneseNameWithRightNumberIsUnsure() {
+    @Test fun otherNameWithRightNumberIsRefused() {
         val r = PictureCheck.judge(listOf(line("ピカチュウ", 20), line("017/088", 530)), "017", "Pikachu")
         assertEquals(Mark.Ok, r.number)
-        assertEquals(Outcome.Unsure, r.outcome)
+        assertEquals(Outcome.NotThisCard, r.outcome)
     }
 
-    @Test fun nothingReadIsRefused() {
-        assertEquals(Outcome.NotThisCard, PictureCheck.judge(emptyList(), "017", "Pikachu").outcome)
+    @Test fun nothingReadIsUnsure() {
+        assertEquals(Outcome.Unsure, PictureCheck.judge(emptyList(), "017", "Pikachu").outcome)
         assertEquals(Outcome.NotThisCard, PictureCheck.noCard.outcome)
     }
 
@@ -71,10 +70,10 @@ class PictureCheckTest {
         assertFalse(PictureCheck.isCardShaped(1000, 1000))
     }
 
-    @Test fun oneMisreadDigitIsUnsureNotRefused() {
+    @Test fun oneMisreadDigitStillMatches() {
         val r = PictureCheck.judge(listOf(line("Pikachu", 20), line("018/088", 530)), "017", "Pikachu")
         assertEquals(Mark.Unread, r.number)
-        assertEquals(Outcome.Unsure, r.outcome)
+        assertEquals(Outcome.Match, r.outcome)
         assertTrue(PictureCheck.nearlySameNumber("O18", "017") || PictureCheck.nearlySameNumber("018", "017"))
         assertFalse(PictureCheck.nearlySameNumber("025", "017"))
     }

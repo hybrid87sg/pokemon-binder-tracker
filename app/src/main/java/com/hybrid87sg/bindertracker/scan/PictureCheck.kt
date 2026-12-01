@@ -9,8 +9,8 @@ import java.text.Normalizer
  * These cards have no official picture to compare with, so instead it reads
  * the card the same way scanning does:
  *  1. Card shape: is there a card in the picture? (see PictureChecker)
- *  2. Number: is this card's number printed on it, e.g. 017/088?
- *  3. Name: is this card's name printed on it?
+ *  2. Name: is this card's name printed on it?
+ * (The number is still read, but doesn't decide anything; see Result.outcome.)
  *
  * This part is plain Kotlin with no camera involved, so it can be tested on
  * a computer (see PictureCheckTest).
@@ -45,17 +45,15 @@ object PictureCheck {
         val readNumber: String? = null,
         val readName: String? = null,
     ) {
+        // Only the card shape and the name decide (Ril's choice, 2026-12-01). The
+        // number isn't used: reprints like the Classic Collections print the
+        // original card's number (Uxie 43/146 where the set lists 010), and the
+        // tiny print is often misread.
         val outcome: Outcome
             get() = when {
                 shape != Mark.Ok -> Outcome.NotThisCard
-                number == Mark.Ok && name == Mark.Ok -> Outcome.Match
-                // Right name, other number: reprint sets (like the Classic Collections)
-                // print the original card's number, e.g. Uxie 43/146 in a set where it's 010.
-                // So you decide, instead of the picture being refused.
-                number == Mark.Wrong && name == Mark.Ok -> Outcome.Unsure
-                number == Mark.Wrong -> Outcome.NotThisCard
-                number == Mark.Ok -> Outcome.Unsure
-                name == Mark.Ok -> Outcome.Unsure
+                name == Mark.Ok -> Outcome.Match
+                name == Mark.Unread -> Outcome.Unsure
                 else -> Outcome.NotThisCard
             }
     }
