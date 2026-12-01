@@ -132,5 +132,8 @@ What is stored online:
   under 100 KB) and where it sits. Everyone in the binder sees it; only the owner can change it.
   Keeping it in the database instead of Firebase Storage means the free plan is enough.
 - `invites/{code}`: share codes (which binder, Editor or Viewer, expires after 7 days)
+- `users/{uid}/cardPictures/{id}`: your own pictures of cards that have no official picture
+  ("Use my picture" on the card screen, and scans of those cards), as small JPEGs. Only you can
+  change them; people you share binders with see them. Republish `firestore.rules` after updating.
 
 Page photos are not uploaded (that needs Firebase Storage, which is on the paid plan).

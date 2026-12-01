@@ -80,6 +80,7 @@ import com.hybrid87sg.bindertracker.ui.screens.MissingCardsScreen
 import com.hybrid87sg.bindertracker.data.Card
 import com.hybrid87sg.bindertracker.ui.components.rememberPagePhoto
 import com.hybrid87sg.bindertracker.ui.screens.CardRoute
+import com.hybrid87sg.bindertracker.ui.screens.MyPictureActions
 import com.hybrid87sg.bindertracker.ui.screens.ExpansionPreset
 import com.hybrid87sg.bindertracker.ui.screens.IndexStatus
 import com.hybrid87sg.bindertracker.ui.screens.PageScreen
@@ -600,6 +601,13 @@ private fun App(
                     onScanInto = { spot -> nav.navigate("scancard/${spot.pageId}/${spot.position}") },
                     loadPokedex = vm::pokedex,
                     loadOwnedNames = vm::ownedCardNames,
+                    myPicture = remember {
+                        MyPictureActions(
+                            check = { card, uri -> vm.checkMyPicture(card, uri) },
+                            use = vm::useMyPicture,
+                            remove = vm::removeMyPicture,
+                        )
+                    },
                 )
             }
         }

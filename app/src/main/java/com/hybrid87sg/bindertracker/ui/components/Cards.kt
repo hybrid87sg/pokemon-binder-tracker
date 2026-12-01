@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,6 +27,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.hybrid87sg.bindertracker.data.OfflineArt
 import com.hybrid87sg.bindertracker.data.OwnPhotos
 import com.hybrid87sg.bindertracker.ui.theme.AppColors
@@ -39,11 +42,15 @@ import java.util.Locale
 /** Pokémon cards are 63 × 88 mm, so every card picture uses this shape. */
 const val CARD_ASPECT = 63f / 88f
 
+/** Where the picture on show came from (see CardImage's onShowing). */
+enum class PictureFrom { Website, Mine, Friend, Nothing }
+
 /**
  * A card picture, with a plain placeholder while it loads. It tries, in order:
  * [url] (TCGdex), then [backupUrl] (another site, see CardPictures), then your
- * own scan of the card if you have one (see OwnPhotos). Brand-new sets often
- * have no picture anywhere yet, so your scan fills the gap.
+ * own picture of the card if you have one (a scan or "Use my picture", see
+ * OwnPhotos), then a picture from someone you share a binder with. Brand-new
+ * sets often have no picture anywhere yet, so your picture fills the gap.
  */
 @Composable
 fun CardImage(
@@ -57,13 +64,18 @@ fun CardImage(
     grey: Boolean = false,
     // Shown instead of the blank card when no picture can be found anywhere.
     noPicture: (@Composable () -> Unit)? = null,
+    // Told which picture is showing (or that none could be found).
+    onShowing: ((PictureFrom) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(corner)
     // When you put the card in, its colour washes back in.
     val greyness by animateFloatAsState(if (grey) 1f else 0f, tween(1100), label = "grey")
     val context = LocalContext.current
     val photoVersion by OwnPhotos.version.collectAsState()
-    val ownPhoto = remember(cardId, photoVersion) { OwnPhotos.find(context, cardId) }
+    // Your own and friends' pictures can change while the app is open, so each
+    // version gets its own cache key (the file name stays the same).
+    val ownPhoto = remember(cardId, photoVersion) { OwnPhotos.find(context, cardId)?.let { photoRequest(context, it) } }
+    val friendPhoto = remember(cardId, photoVersion) { OwnPhotos.findShared(context, cardId)?.let { photoRequest(context, it) } }
     // The picture saved on the phone for offline use (see OfflineArt), if there is one.
     val saved = remember(cardId) { OfflineArt.find(context, cardId) }
     // The big card view asks for the sharp picture; everywhere else uses the small one.
@@ -71,11 +83,20 @@ fun CardImage(
     // Every place to get the picture from, best first. Move on when one fails.
     // Small pictures: the saved copy first, so no internet is needed at all.
     // Big pictures: the sharp one from the internet first, the saved copy when offline.
-    val sources = remember(url, backupUrl, ownPhoto, saved) {
-        if (large) listOfNotNull(url, backupUrl, saved, ownPhoto) else listOfNotNull(saved, url, backupUrl, ownPhoto)
+    val sources = remember(url, backupUrl, ownPhoto, friendPhoto, saved) {
+        if (large) listOfNotNull(url, backupUrl, saved, ownPhoto, friendPhoto) else listOfNotNull(saved, url, backupUrl, ownPhoto, friendPhoto)
     }
     var tried by remember(sources) { mutableIntStateOf(0) }
     val shown = sources.getOrNull(tried)
+    if (onShowing != null) {
+        val from = when {
+            shown == null -> PictureFrom.Nothing
+            shown === ownPhoto -> PictureFrom.Mine
+            shown === friendPhoto -> PictureFrom.Friend
+            else -> PictureFrom.Website
+        }
+        LaunchedEffect(from) { onShowing(from) }
+    }
     Box(modifier.aspectRatio(CARD_ASPECT).clip(shape).background(CardPlaceholder).border(1.dp, CardPlaceholderBorder, shape)) {
         if (shown != null) {
             // The blank card shows until the picture arrives. (AsyncImage, not
@@ -97,6 +118,14 @@ fun CardImage(
         }
     }
 }
+
+/** A picture file on the phone, cached by its file name and when it last changed. */
+private fun photoRequest(context: android.content.Context, file: java.io.File): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(file)
+        .memoryCacheKey("${file.path}@${file.lastModified()}")
+        .diskCachePolicy(CachePolicy.DISABLED)
+        .build()
 
 /**
  * Grey and a little faded: the "Medium" fade Ril picked in the prototype

@@ -221,7 +221,7 @@ private suspend fun cardPicture(context: Context, p: SheetPocket, online: Boolea
         val result = runCatching { loader.execute(request) }.getOrNull()
         if (result is SuccessResult) return runCatching { result.image.toBitmap() }.getOrNull()
     }
-    return OwnPhotos.find(context, p.cardId)?.let { decodeSmall(it) }
+    return (OwnPhotos.find(context, p.cardId) ?: OwnPhotos.findShared(context, p.cardId))?.let { decodeSmall(it) }
 }
 
 private const val CARD_PX = 240

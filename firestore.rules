@@ -8,6 +8,7 @@ rules_version = '2';
 // binders/{binderId}/pages/{id} one page: which card is in each pocket
 // binders/{binderId}/cover/picture  the owner's cover picture (small JPEG)
 // invites/{code}                a share code: which binder, and Editor or Viewer
+// users/{uid}/cardPictures/{id}  your own pictures of cards with no official picture (small JPEGs)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -93,6 +94,19 @@ service cloud.firestore {
           && request.resource.data.jpeg.size() < 700 * 1024;
         allow delete: if signedIn() && coverBinder().ownerId == request.auth.uid;
       }
+    }
+
+    // Your own card pictures ("Use my picture" and scans of cards with no
+    // official picture). Only you can change them. Anyone signed in to the app
+    // can look at them, so people in your shared binders see them too.
+    match /users/{uid}/cardPictures/{pictureId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.cardId is string
+        && request.resource.data.jpeg is bytes
+        && request.resource.data.jpeg.size() < 700 * 1024;
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     match /invites/{code} {
