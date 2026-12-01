@@ -102,7 +102,9 @@ import com.hybrid87sg.bindertracker.ui.components.Eyebrow
 import com.hybrid87sg.bindertracker.ui.components.Motion
 import com.hybrid87sg.bindertracker.ui.components.PrimaryButton
 import com.hybrid87sg.bindertracker.ui.components.openingMoment
-import com.hybrid87sg.bindertracker.ui.components.countUp
+import com.hybrid87sg.bindertracker.ui.components.RollingText
+import com.hybrid87sg.bindertracker.ui.components.TickBadge
+import com.hybrid87sg.bindertracker.ui.components.dealtIn
 import com.hybrid87sg.bindertracker.ui.components.holoBrush
 import com.hybrid87sg.bindertracker.ui.components.holoTopStripe
 import com.hybrid87sg.bindertracker.ui.components.pressSquish
@@ -114,6 +116,13 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.foundation.layout.offset
+import com.hybrid87sg.bindertracker.ui.components.rememberPlayOnce
 
 /** Which cards the list shows. */
 private enum class Show(val label: String) { Missing("Missing"), Have("Have"), All("All") }
@@ -323,7 +332,7 @@ fun MissingCardsScreen(
                         GroupHeading(title, groupAll.count { it.owned }, groupAll.size)
                     }
                     items(cards, key = { "c-${it.card.id}" }, contentType = { "card" }) { e ->
-                        Tile(e, pop = opening, onClick = {
+                        Tile(e, pop = opening, index = cards.indexOf(e), columns = if (unfolded) 6 else 4, onClick = {
                             // Every card showing, in order, so the card screen can swipe through them.
                             val showing = groups.flatMap { it.second }
                             val listName = when (show) {
@@ -380,8 +389,6 @@ private fun Hero(have: Int, total: Int, master: Boolean, canChange: Boolean, onM
     val fraction = if (total == 0) 0f else have.toFloat() / total
     val ring = remember { Animatable(0f) }
     LaunchedEffect(fraction) { ring.animateTo(fraction, tween(1000, easing = Motion.Ease)) }
-    val shownPct = countUp((fraction * 100).roundToInt())
-    val shownHave = countUp(have)
     val shape = RoundedCornerShape(20.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(AppColors.Surface).holoTopStripe().border(1.dp, AppColors.Border, shape).padding(14.dp),
@@ -409,8 +416,9 @@ private fun Hero(have: Int, total: Int, master: Boolean, canChange: Boolean, onM
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$shownPct%", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = AppColors.Ink)
-                Text("$shownHave of $total", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.Muted)
+                // The numbers roll like a scoreboard as cards go in.
+                RollingText("${(fraction * 100).roundToInt()}%", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = AppColors.Ink)
+                RollingText("$have of $total", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.Muted)
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -530,17 +538,37 @@ private fun GroupHeading(title: String, have: Int, total: Int) {
 
 /** One card in the grid: its picture if you have it, or a dashed outline with its number if not. */
 @Composable
-internal fun Tile(e: Checklist.Entry, pop: Boolean = true, onClick: () -> Unit) {
+internal fun Tile(e: Checklist.Entry, pop: Boolean = true, index: Int = 0, columns: Int = 4, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
-    // Pops in only when the screen first opens (see openingMoment), not every
-    // time the card scrolls into view. The animation runs in the drawing
-    // layer, so the card isn't rebuilt on every frame of it.
-    val inT = remember { Animatable(if (pop) 0f else 1f) }
-    LaunchedEffect(Unit) {
-        if (inT.value < 1f) inT.animateTo(1f, tween(Motion.Short, easing = Motion.Ease))
+    // Dealt in like cards from a deck, one after another, only when the screen
+    // first opens (see openingMoment), not every time the card scrolls into view.
+    // The animation runs in the drawing layer, so the card isn't rebuilt on every frame of it.
+    val inT = rememberPlayOnce(pop, delayMillis = index.coerceIn(0, 15) * 45, durationMillis = 520)
+    val across = columns.coerceAtLeast(1)
+    val fromX = ((across - 1) / 2f - index % across) * 1.1f
+    val turn = if (index % 2 == 0) -12f else 12f
+    // A card that goes in while you watch: its colour washes up from the
+    // bottom (the grey picture shrinks away), then a green tick pops in.
+    var wasOwned by remember(e.card.id) { mutableStateOf(e.owned) }
+    var filling by remember { mutableStateOf(false) }
+    val fill = remember { Animatable(1f) }
+    val tick = remember { Animatable(0f) }
+    LaunchedEffect(e.owned) {
+        if (e.owned && !wasOwned) {
+            fill.snapTo(0f)
+            tick.snapTo(0f)
+            filling = true
+            launch { fill.animateTo(1f, tween(900, delayMillis = 150, easing = Motion.Ease)) }
+            delay(950)
+            tick.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
+            delay(900)
+            tick.animateTo(0f, tween(Motion.Short))
+            filling = false
+        }
+        wasOwned = e.owned
     }
     Column(
-        Modifier.graphicsLayer { val t = inT.value; alpha = t; val s = 0.85f + 0.15f * t; scaleX = s; scaleY = s }
+        Modifier.dealtIn({ inT.value }, fromX, turn)
             .pressSquish(press)
             .clickable(interactionSource = press, indication = null, onClick = onClick)
             .semantics { contentDescription = "${e.card.name}, number ${e.card.number}, ${if (e.owned) "in the binder" else "missing"}" },
@@ -558,6 +586,20 @@ internal fun Tile(e: Checklist.Entry, pop: Boolean = true, onClick: () -> Unit) 
                 grey = !e.owned,
                 noPicture = if (e.owned) null else ({ MissingOutline(e.card, Modifier.fillMaxSize()) }),
             )
+            if (filling) {
+                // The grey picture on top, cut shorter from the bottom as the colour comes in.
+                CardImage(
+                    e.card.thumbnailUrl,
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize().drawWithContent {
+                        clipRect(bottom = size.height * (1f - fill.value)) { this@drawWithContent.drawContent() }
+                    },
+                    backupUrl = e.card.thumbnailBackupUrl,
+                    cardId = e.card.id,
+                    grey = true,
+                )
+                TickBadge({ tick.value }, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
+            }
             if (!e.owned) {
                 Text(
                     e.card.number,

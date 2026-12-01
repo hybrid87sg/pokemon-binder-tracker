@@ -53,7 +53,6 @@ import androidx.compose.foundation.layout.heightIn
 import com.hybrid87sg.bindertracker.ui.components.Motion
 import com.hybrid87sg.bindertracker.ui.components.StatTile
 import com.hybrid87sg.bindertracker.ui.components.arrive
-import com.hybrid87sg.bindertracker.ui.components.countUp
 import com.hybrid87sg.bindertracker.ui.components.pressSquish
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
@@ -303,9 +302,9 @@ fun ShelfScreen(
                 .graphicsLayer { alpha = statsIn; translationY = (1f - statsIn) * 12.dp.toPx() },
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            StatTile("${countUp(cards, 150)}", if (cards == 1) "card" else "cards", Modifier.weight(1f))
-            StatTile("${countUp(binders.size, 150)}", if (binders.size == 1) "binder" else "binders", Modifier.weight(1f))
-            StatTile("${countUp(if (pockets == 0) 0 else cards * 100 / pockets, 150)}%", "filled", Modifier.weight(1f))
+            StatTile("$cards", if (cards == 1) "card" else "cards", Modifier.weight(1f), delayMillis = 150)
+            StatTile("${binders.size}", if (binders.size == 1) "binder" else "binders", Modifier.weight(1f), delayMillis = 150)
+            StatTile("${if (pockets == 0) 0 else cards * 100 / pockets}%", "filled", Modifier.weight(1f), delayMillis = 150)
         }
         Text(
             if (binders.isEmpty()) "No binders yet · add your first one" else "Tap to open, hold to edit",

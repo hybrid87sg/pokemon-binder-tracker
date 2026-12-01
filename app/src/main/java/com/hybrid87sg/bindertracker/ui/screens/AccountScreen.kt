@@ -48,7 +48,6 @@ import com.hybrid87sg.bindertracker.auth.AppUser
 import com.hybrid87sg.bindertracker.ui.components.BackButton
 import com.hybrid87sg.bindertracker.ui.components.Eyebrow
 import com.hybrid87sg.bindertracker.ui.components.StatTile
-import com.hybrid87sg.bindertracker.ui.components.countUp
 import com.hybrid87sg.bindertracker.ui.components.holoBrush
 import com.hybrid87sg.bindertracker.ui.components.pressSquish
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -397,9 +396,9 @@ private fun ProfileCard(user: AppUser, stats: CollectionStats?, syncActive: Bool
         SyncStrip(user, syncActive, syncProblem)
         stats?.let { st ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatTile("${countUp(st.cards, 200)}", if (st.cards == 1) "card" else "cards", Modifier.weight(1f))
-                StatTile("${countUp(st.pages, 200)}", if (st.pages == 1) "page" else "pages", Modifier.weight(1f))
-                StatTile("${countUp(st.binders, 200)}", if (st.binders == 1) "binder" else "binders", Modifier.weight(1f))
+                StatTile("${st.cards}", if (st.cards == 1) "card" else "cards", Modifier.weight(1f), delayMillis = 200)
+                StatTile("${st.pages}", if (st.pages == 1) "page" else "pages", Modifier.weight(1f), delayMillis = 200)
+                StatTile("${st.binders}", if (st.binders == 1) "binder" else "binders", Modifier.weight(1f), delayMillis = 200)
             }
         }
     }
