@@ -67,4 +67,19 @@ class PictureCheckTest {
         assertFalse(PictureCheck.isCardShaped(1080, 1920))
         assertFalse(PictureCheck.isCardShaped(1000, 1000))
     }
+
+    @Test fun oneMisreadDigitIsUnsureNotRefused() {
+        val r = PictureCheck.judge(listOf(line("Pikachu", 20), line("018/088", 530)), "017", "Pikachu")
+        assertEquals(Mark.Unread, r.number)
+        assertEquals(Outcome.Unsure, r.outcome)
+        assertTrue(PictureCheck.nearlySameNumber("O18", "017") || PictureCheck.nearlySameNumber("018", "017"))
+        assertFalse(PictureCheck.nearlySameNumber("025", "017"))
+    }
+
+    @Test fun anyReadingThatMatchesWins() {
+        // A blurry first reading and a sharp one from the enlarged strip.
+        val r = PictureCheck.judge(listOf(line("Pikachu", 20), line("O18/O88", 530), line("017/088", 600)), "017", "Pikachu")
+        assertEquals(Mark.Ok, r.number)
+        assertEquals(Outcome.Match, r.outcome)
+    }
 }
