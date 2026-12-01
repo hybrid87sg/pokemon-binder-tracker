@@ -49,6 +49,10 @@ object PictureCheck {
             get() = when {
                 shape != Mark.Ok -> Outcome.NotThisCard
                 number == Mark.Ok && name == Mark.Ok -> Outcome.Match
+                // Right name, other number: reprint sets (like the Classic Collections)
+                // print the original card's number, e.g. Uxie 43/146 in a set where it's 010.
+                // So you decide, instead of the picture being refused.
+                number == Mark.Wrong && name == Mark.Ok -> Outcome.Unsure
                 number == Mark.Wrong -> Outcome.NotThisCard
                 number == Mark.Ok -> Outcome.Unsure
                 name == Mark.Ok -> Outcome.Unsure

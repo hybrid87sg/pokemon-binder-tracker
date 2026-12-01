@@ -28,9 +28,12 @@ class PictureCheckTest {
         assertEquals(Outcome.NotThisCard, r.outcome)
     }
 
-    @Test fun sameNameButOtherNumberIsRefused() {
-        val r = PictureCheck.judge(listOf(line("Pikachu", 20), line("025/198", 530)), "017", "Pikachu")
-        assertEquals(Outcome.NotThisCard, r.outcome)
+    @Test fun sameNameButOtherNumberIsUnsure() {
+        // Classic Collection reprints show the original number: Uxie 43/146, listed as 010.
+        val r = PictureCheck.judge(listOf(line("Uxie w.55", 20), line("43/146", 530)), "010", "Uxie")
+        assertEquals(Mark.Wrong, r.number)
+        assertEquals(Mark.Ok, r.name)
+        assertEquals(Outcome.Unsure, r.outcome)
     }
 
     @Test fun blurryNumberIsUnsure() {
