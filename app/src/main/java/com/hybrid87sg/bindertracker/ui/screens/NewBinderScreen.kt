@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -107,7 +108,7 @@ internal fun BinderForm(
     var size by rememberSaveable { mutableStateOf(initialSize) }
     val canSave = name.isNotBlank()
 
-    Column(Modifier.fillMaxSize().appBackground().statusBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().appBackground().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

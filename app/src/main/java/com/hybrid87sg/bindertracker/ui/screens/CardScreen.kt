@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -400,8 +401,16 @@ fun CardScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().appBackground().statusBarsPadding().then(swipe)) {
-        Box(Modifier.padding(start = 12.dp, top = 12.dp)) { BackButton("Back", onBack) }
+    Column(Modifier.fillMaxSize().appBackground().statusBarsPadding().navigationBarsPadding().then(swipe)) {
+        // Back on the left; for a card you have, where it is in your binder on the right.
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            BackButton("Back", onBack)
+            if (missing?.owned == true) InBinderTag(missing.where)
+        }
         if (open) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 // Left half: the card, as big as fits, standing still while the details scroll.
@@ -542,6 +551,20 @@ private fun CardInfo(
     }
 }
 
+/** Top right of the card view: "In your binder" and its page and pocket, both lines lined up on the right. */
+@Composable
+private fun InBinderTag(where: String?) {
+    Column(
+        Modifier.padding(start = 12.dp).clip(RoundedCornerShape(20.dp)).background(AppColors.Tonal)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text("In your binder", fontWeight = FontWeight.SemiBold, color = AppColors.SuccessText, textAlign = TextAlign.End)
+        where?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted, textAlign = TextAlign.End) }
+    }
+}
+
 /** Opened from Missing cards: is it in the binder, and if not, where it goes. */
 @Composable
 private fun MissingBox(status: MissingStatus, onPutIn: (Checklist.Spot) -> Unit, onScanInto: (Checklist.Spot) -> Unit) {
@@ -549,10 +572,8 @@ private fun MissingBox(status: MissingStatus, onPutIn: (Checklist.Spot) -> Unit,
     val box = Modifier.fillMaxWidth().clip(shape).background(AppColors.Tonal).padding(16.dp)
     val spot = status.spot
     when {
-        status.owned -> Column(box, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("In your binder", fontWeight = FontWeight.SemiBold, color = AppColors.SuccessText)
-            status.where?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted) }
-        }
+        // A card you have shows where it is at the top right instead (InBinderTag).
+        status.owned -> Unit
         spot == null -> Text(
             "Not in your binder yet. Every pocket is full, so add a page first, then come back to put it in.",
             style = MaterialTheme.typography.bodyMedium, color = AppColors.Ink, modifier = box,

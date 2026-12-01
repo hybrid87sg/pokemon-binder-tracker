@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -111,7 +112,7 @@ fun PermissionsScreen(
 ) {
     val remaining = listOf(cameraGranted, installGranted).count { !it }
 
-    Column(Modifier.fillMaxSize().appBackground().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().appBackground().statusBarsPadding().navigationBarsPadding()) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),

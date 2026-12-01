@@ -51,43 +51,63 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * The maths for a binder sheet curling as it turns. Kept apart from the
- * drawing so it can be tested on a computer.
+ * The maths for a binder sheet turning by bending at the gaps between its
+ * pocket columns, like a real page. Kept apart from the drawing so it can be
+ * tested on a computer.
  *
  * Picture the sheet lying flat, hinged at the rings on its left edge (x = 0).
- * A fold travels from the right edge towards the rings. Left of the fold the
- * sheet still lies flat. At the fold it bends round a small roll of radius
- * [radius]. Past the roll it lies flat again, face down, on top of the page,
- * pointing back towards the rings. [progress] 0 = not turned, 1 = turned over.
+ * It is cut into flat panels, one per pocket column, joined at the middle of
+ * the gaps between the columns. As the page turns, every panel tips over
+ * towards the rings, the outer one first, so the sheet curves over like paper.
+ * An angle of 0 is lying flat; pi is lying face down past the rings.
  */
-object PageCurl {
-    /** Where the fold is, measured from the rings, for a sheet [width] wide. */
-    fun fold(progress: Float, width: Float, radius: Float): Float =
-        width - progress * (width + PI.toFloat() * radius)
+object PageBend {
+    /**
+     * Where the panels meet, measured from the rings: 0, the middle of each gap
+     * between pocket columns, and [width]. Matches BinderSheet's layout:
+     * [holeSide] of room for the ring holes, [edge] on the far side, [gap] between pockets.
+     */
+    fun hinges(width: Float, columns: Int, holeSide: Float, edge: Float, gap: Float): List<Float> {
+        val cols = columns.coerceAtLeast(1)
+        val cell = (width - holeSide - edge - gap * (cols - 1)) / cols
+        val inner = (1 until cols).map { c -> holeSide + c * cell + (c - 1) * gap + gap / 2f }
+            .filter { it > 0f && it < width }
+        return listOf(0f) + inner + listOf(width)
+    }
 
-    /** How far (in radians, 0 to pi) the sheet has turned at distance [s] along it. */
-    fun angle(s: Float, fold: Float, radius: Float): Float =
-        ((s - fold) / radius).coerceIn(0f, PI.toFloat())
-
-    /** Where the point [s] along the sheet ends up: x across the screen, z lifted towards you. */
-    fun position(s: Float, fold: Float, radius: Float): Pair<Float, Float> {
-        val roll = PI.toFloat() * radius
-        return when {
-            s <= fold -> s to 0f
-            s >= fold + roll -> (fold - (s - fold - roll)) to 2f * radius
-            else -> {
-                val a = (s - fold) / radius
-                (fold + radius * sin(a)) to radius * (1f - cos(a))
-            }
+    /**
+     * How far each of [panels] panels has turned (0 to pi) at [progress] 0 to 1.
+     * Panel 0 is at the rings. Each panel starts a little after the one outside
+     * it ([lag] of the turn), so the outer edge leads and the sheet bends.
+     */
+    fun angles(progress: Float, panels: Int, lag: Float = 0.22f): List<Float> {
+        val n = panels.coerceAtLeast(1)
+        val stretch = 1f + lag * (n - 1)
+        return List(n) { k ->
+            val t = (progress * stretch - lag * (n - 1 - k)).coerceIn(0f, 1f)
+            PI.toFloat() * (t * t * (3f - 2f * t))
         }
     }
 
-    /** The points along the sheet where it is cut into flat strips for drawing. */
-    fun cuts(width: Float, fold: Float, radius: Float, steps: Int = 14): List<Float> {
-        val roll = PI.toFloat() * radius
-        val list = mutableListOf(0f, width)
-        for (k in 0..steps) list += fold + roll * k / steps
-        return list.filter { it in 0f..width }.sorted().distinct()
+    /**
+     * Where each panel edge in [hinges] ends up: x across the screen (from the
+     * sheet's ring edge) and z lifted towards you. The sheet swings round a
+     * point [tab] beyond its ring edge (half the spine gap in an open binder,
+     * so a turned sheet lands exactly on the other page; 0 for a folded binder).
+     */
+    fun corners(hinges: List<Float>, angles: List<Float>, tab: Float = 0f): List<Pair<Float, Float>> {
+        val a0 = angles.firstOrNull() ?: 0f
+        var x = -tab + tab * cos(a0)
+        var z = tab * sin(a0)
+        val out = mutableListOf(x to z)
+        for (k in 0 until hinges.size - 1) {
+            val len = hinges[k + 1] - hinges[k]
+            val a = angles.getOrElse(k) { 0f }
+            x += len * cos(a)
+            z += len * sin(a)
+            out += x to z
+        }
+        return out
     }
 }
 
@@ -270,9 +290,9 @@ fun PageTurnStage(
                     // Picture not taken yet (a frame or two): show the sheet flat.
                     if (d > 0) drawLayer(layer)
                 } else {
-                    // The rings are drawn in the middle of the curl: over the flat part of
-                    // the sheet, but under the part that lifts up as it turns.
-                    drawCurl(picture, back!!, state.progress)
+                    // The rings are drawn in the middle of the turn: over the panels still
+                    // lying flat, but under the ones lifting up as it turns.
+                    drawCurl(picture, back!!, state.progress, columns)
                 }
                 if (picture == null) drawRings()
             }
@@ -331,84 +351,125 @@ private fun DrawScope.drawRings() {
     }
 }
 
-/** Draws the turning sheet bent round its fold, plus the shadow it casts on the page below. */
+/** Draws the turning sheet bent at its column gaps, plus the shadow it casts on the page below. */
 private fun DrawScope.drawCurl(
     picture: ImageBitmap,
     back: android.graphics.Bitmap,
     progress: Float,
+    columns: Int,
 ) {
     val width = size.width
     val height = size.height
-    val radius = 22.dp.toPx()
-    val fold = PageCurl.fold(progress, width, radius)
     val camera = width * 6f
     val cx = width / 2f
     val cy = height / 2f
-    fun project(x: Float, y: Float, z: Float): Offset {
-        val scale = camera / (camera - z)
-        return Offset(cx + (x - cx) * scale, cy + (y - cy) * scale)
-    }
+    drawBentSheet(
+        front = picture.asAndroidBitmap(),
+        back = back,
+        backColor = Color.Transparent,
+        progress = progress,
+        width = width,
+        columns = columns,
+        tab = 0f,
+        mirrored = false,
+        project = { x, y, z ->
+            val scale = camera / (camera - z)
+            Offset(cx + (x - cx) * scale, cy + (y - cy) * scale)
+        },
+        rings = { drawRings() },
+    )
+}
 
-    // Soft shadow on the page underneath, just past the roll.
-    val edge = fold + radius
+/**
+ * Draws a sheet hinged on its left edge, turning by bending at the gaps between
+ * its pocket columns (see [PageBend]). [project] turns a point on the sheet
+ * (x from its ring edge, y down, z lifted) into a point on the screen. Panels
+ * still lying flat are drawn first, then [rings], then the lifted panels from
+ * the lowest to the highest, so the rings never show through the turning page.
+ * When [mirrored], the caller has flipped the canvas (a left sheet turning to
+ * the right), and the pictures are read from the other side to stay the right
+ * way round. With no [back] picture the back is filled with [backColor].
+ */
+internal fun DrawScope.drawBentSheet(
+    front: android.graphics.Bitmap,
+    back: android.graphics.Bitmap?,
+    backColor: Color,
+    progress: Float,
+    width: Float,
+    columns: Int,
+    tab: Float,
+    mirrored: Boolean,
+    project: (Float, Float, Float) -> Offset,
+    rings: DrawScope.() -> Unit,
+) {
+    val height = size.height
+    val hinges = PageBend.hinges(width, columns, 26.dp.toPx(), 10.dp.toPx(), 8.dp.toPx())
+    val panels = hinges.size - 1
+    val angles = PageBend.angles(progress, panels)
+    val corners = PageBend.corners(hinges, angles, tab)
+    val lifted = (0 until panels).filter { angles[it] > 0.001f }
+
+    // Soft shadow on the page underneath, just past the lifted part of the sheet.
     val strength = min(1f, min(progress * 6f, (1f - progress) * 6f)).coerceAtLeast(0f)
-    if (strength > 0f && edge < width) {
-        val shadowWidth = 40.dp.toPx()
-        drawRect(
-            brush = Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.35f * strength), Color.Transparent), startX = edge, endX = edge + shadowWidth),
-            topLeft = Offset(edge.coerceAtLeast(0f), 0f),
-            size = Size(min(shadowWidth, width - edge.coerceAtLeast(0f)), height),
-        )
+    if (strength > 0f && lifted.isNotEmpty()) {
+        val edge = lifted.flatMap { listOf(corners[it].first, corners[it + 1].first) }.max()
+        if (edge > 0f && edge < width) {
+            val shadowWidth = 40.dp.toPx()
+            val x0 = project(edge, 0f, 0f).x
+            val x1 = project(min(width, edge + shadowWidth), 0f, 0f).x
+            drawRect(
+                brush = Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.35f * strength), Color.Transparent), startX = x0, endX = x1),
+                topLeft = Offset(x0, 0f),
+                size = Size(x1 - x0, height),
+            )
+        }
     }
 
-    val bitmap = picture.asAndroidBitmap()
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     val matrix = Matrix()
-    val cuts = PageCurl.cuts(width, fold, radius)
-    // Two passes: first the part still lying flat, then the rings, then the
-    // part lifted off the page, so the rings sit under the turning page.
-    for (pass in 0..1) {
-    if (pass == 1) drawRings()
-    drawIntoCanvas { c ->
+    fun panel(k: Int) = drawIntoCanvas { c ->
         val canvas = c.nativeCanvas
-        for (i in 0 until cuts.size - 1) {
-            val s0 = cuts[i]
-            val s1 = cuts[i + 1]
-            if (s1 - s0 < 0.5f) continue
-            if ((s1 > fold + 0.01f) != (pass == 1)) continue
-            val (x0, z0) = PageCurl.position(s0, fold, radius)
-            val (x1, z1) = PageCurl.position(s1, fold, radius)
-            val a0 = project(x0, 0f, z0)
-            val a1 = project(x1, 0f, z1)
-            val b1 = project(x1, height, z1)
-            val b0 = project(x0, height, z0)
-            val dst = floatArrayOf(a0.x, a0.y, a1.x, a1.y, b1.x, b1.y, b0.x, b0.y)
-            val mid = PageCurl.angle((s0 + s1) / 2f, fold, radius)
-            val front = mid < PI / 2
-            // On the back the picture is mirrored: point s is at width - s.
-            val u0 = if (front) s0 else width - s0
-            val u1 = if (front) s1 else width - s1
-            matrix.setPolyToPoly(floatArrayOf(u0, 0f, u1, 0f, u1, height, u0, height), 0, dst, 0, 4)
-            val clip = RectF(min(u0, u1) - 0.6f, 0f, maxOf(u0, u1) + 0.6f, height)
-            canvas.save()
-            canvas.concat(matrix)
-            canvas.clipRect(clip)
-            if (front) {
-                canvas.drawBitmap(bitmap, 0f, 0f, paint)
-            } else {
-                canvas.drawBitmap(back, 0f, 0f, paint)
-            }
-            // Darker where the sheet is tilted away from the light.
-            val shade = sin(mid) * if (front) 0.42f else 0.3f
-            if (shade > 0.01f) {
-                fill.color = Color.Black.copy(alpha = shade).toArgb()
-                canvas.drawRect(clip, fill)
-            }
-            canvas.restore()
+        val s0 = hinges[k]
+        val s1 = hinges[k + 1]
+        val (x0, z0) = corners[k]
+        val (x1, z1) = corners[k + 1]
+        val a0 = project(x0, 0f, z0)
+        val a1 = project(x1, 0f, z1)
+        val b1 = project(x1, height, z1)
+        val b0 = project(x0, height, z0)
+        val dst = floatArrayOf(a0.x, a0.y, a1.x, a1.y, b1.x, b1.y, b0.x, b0.y)
+        val angle = angles[k]
+        val onFront = angle < PI / 2
+        // A sheet hinged on its left reads point s at x = s; one hinged on its
+        // right reads it at x = width - s. The front is hinged on the left and
+        // the back on the right (swapped when mirrored).
+        val hingedLeft = onFront != mirrored
+        val u0 = if (hingedLeft) s0 else width - s0
+        val u1 = if (hingedLeft) s1 else width - s1
+        matrix.setPolyToPoly(floatArrayOf(u0, 0f, u1, 0f, u1, height, u0, height), 0, dst, 0, 4)
+        val clip = RectF(min(u0, u1) - 0.6f, 0f, maxOf(u0, u1) + 0.6f, height)
+        canvas.save()
+        canvas.concat(matrix)
+        canvas.clipRect(clip)
+        val bitmap = if (onFront) front else back
+        if (bitmap != null) {
+            canvas.drawBitmap(bitmap, 0f, 0f, paint)
+        } else {
+            fill.color = backColor.toArgb()
+            canvas.drawRect(clip, fill)
         }
+        // Darker where the panel is tilted away from the light.
+        val shade = sin(angle) * if (onFront) 0.42f else 0.3f
+        if (shade > 0.01f) {
+            fill.color = Color.Black.copy(alpha = shade).toArgb()
+            canvas.drawRect(clip, fill)
+        }
+        canvas.restore()
     }
-    }
+    (0 until panels).filter { it !in lifted }.forEach { panel(it) }
+    rings()
+    lifted.sortedBy { corners[it].second + corners[it + 1].second }.forEach { panel(it) }
 }
 
 /**
