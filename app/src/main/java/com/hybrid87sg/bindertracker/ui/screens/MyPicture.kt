@@ -229,7 +229,8 @@ private fun PictureCheckDialog(
                     CheckLine("Number", r.number, when (r.number) {
                         PictureCheck.Mark.Ok -> "Reads ${r.readNumber ?: card.number}"
                         PictureCheck.Mark.Wrong -> "Reads ${r.readNumber}, expected ${card.number}"
-                        PictureCheck.Mark.Unread -> "Couldn't read it, expected ${card.number}"
+                        PictureCheck.Mark.Unread -> r.readNumber?.let { "Not clear (reads $it), expected ${card.number}" }
+                            ?: "Couldn't read it, expected ${card.number}"
                         PictureCheck.Mark.Skipped -> "Not checked"
                     })
                     CheckLine("Name", r.name, when (r.name) {

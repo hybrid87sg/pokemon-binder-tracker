@@ -69,8 +69,12 @@ object PictureCheck {
         // Number: any printed number that matches wins; otherwise the one nearest the bottom.
         val numbers = sorted.mapNotNull { CardTextParser.findNumber(listOf(it)) }
         val matching = numbers.firstOrNull { sameNumber(it.first, cardNumber) }
+        // The number is tiny, so the phone sometimes misreads one digit (8 for 0, 7 for 1).
+        // One digit off counts as "couldn't read it clearly", not as a different card.
+        val nearly = matching == null && numbers.any { nearlySameNumber(it.first, cardNumber) }
         val number = when {
             matching != null -> Mark.Ok
+            nearly -> Mark.Unread
             numbers.isNotEmpty() -> Mark.Wrong
             else -> Mark.Unread
         }
@@ -97,6 +101,13 @@ object PictureCheck {
         val a = tidyNumber(read)
         val b = tidyNumber(card)
         return a.isNotEmpty() && a == b
+    }
+
+    /** Same number except for one misread character, e.g. "018" for "017". */
+    fun nearlySameNumber(read: String, card: String): Boolean {
+        val a = tidyNumber(read)
+        val b = tidyNumber(card)
+        return a.length == b.length && a.length >= 2 && a.zip(b).count { (x, y) -> x != y } == 1
     }
 
     private fun tidyNumber(n: String): String {
