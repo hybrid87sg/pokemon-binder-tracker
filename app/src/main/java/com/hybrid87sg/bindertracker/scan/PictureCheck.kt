@@ -119,17 +119,46 @@ object PictureCheck {
 
     /**
      * Same name, allowing for small misreads: accents and spaces don't
-     * matter, one can hold the other ("Pikachu" in "Pikachu ex"), and a letter
+     * matter, endings like GX or ex and words around the name are left out, and a letter
      * or two may be read wrong in longer names.
      */
     fun sameName(read: String, card: String): Boolean {
         val a = tidyName(read)
         val b = tidyName(card)
         if (a.length < 3 || b.length < 3) return false
-        if (a == b || a.contains(b) || b.contains(a)) return true
-        val allowed = if (b.length >= 6) 2 else 1
-        return distance(a, b) <= allowed
+        if (a == b) return true
+        if (distance(a, b) <= allowedFor(b)) return true
+        return samePokemonName(read, card)
     }
+
+    // Endings printed after the Pokémon's name, often in a fancy font the phone misreads
+    // (Ril, 2026-12-01: "Solgaleo GX" read as "SolgaleoX").
+    private val suffixes = listOf("vmax", "vstar", "vunion", "gmax", "lvx", "gx", "ex", "v", "x")
+
+    private fun allowedFor(name: String) = if (name.length >= 6) 2 else 1
+
+    /**
+     * Only the Pokémon's own name counts: words around it (like a misread
+     * "STAGE 2") and endings like GX, EX or V are left out. "sTAGEZ) SolgaleoX"
+     * holds "Solgaleo", so it matches "Solgaleo GX". A different Pokémon whose
+     * name starts the same (Mewtwo for Mew) still doesn't match.
+     */
+    private fun samePokemonName(read: String, card: String): Boolean {
+        val cardWords = words(card).let { all -> all.filter { it !in suffixes }.ifEmpty { all } }
+        val core = cardWords.joinToString("")
+        if (core.length < 3) return false
+        val size = cardWords.size
+        val readWords = words(read)
+        return readWords.indices.any { start ->
+            val joined = readWords.drop(start).take(size).joinToString("")
+            val trimmed = suffixes.firstOrNull { joined.length > it.length + 2 && joined.endsWith(it) }
+                ?.let { joined.removeSuffix(it) }
+            listOfNotNull(joined, trimmed).any { it == core || distance(it, core) <= allowedFor(core) }
+        }
+    }
+
+    private fun words(s: String): List<String> =
+        s.split(Regex("""[^\p{L}\p{N}]+""")).map(::tidyName).filter { it.isNotEmpty() }
 
     private fun tidyName(s: String): String =
         Normalizer.normalize(s, Normalizer.Form.NFD)

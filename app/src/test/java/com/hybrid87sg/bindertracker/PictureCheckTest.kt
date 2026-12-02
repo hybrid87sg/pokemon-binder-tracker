@@ -63,6 +63,19 @@ class PictureCheckTest {
         assertFalse(PictureCheck.sameName("Bulbasaur", "Pikachu"))
     }
 
+    @Test fun onlyThePokemonNameCounts() {
+        // Ril's Solgaleo GX: "STAGE 2" misread and the fancy GX read as X.
+        assertTrue(PictureCheck.sameName("sTAGEZ) SolgaleoX", "Solgaleo GX"))
+        assertTrue(PictureCheck.sameName("STAGE2 Solgaleo", "Solgaleo GX"))
+        assertTrue(PictureCheck.sameName("BASIC Charizard VMAX", "Charizard VMAX"))
+        assertTrue(PictureCheck.sameName("Pikachu & Zekrom GX", "Pikachu & Zekrom-GX"))
+        assertFalse(PictureCheck.sameName("Mewtwo", "Mew"))
+        assertFalse(PictureCheck.sameName("Mew", "Mewtwo"))
+        assertFalse(PictureCheck.sameName("sTAGEZ) LunalaX", "Solgaleo GX"))
+        val r = PictureCheck.judge(listOf(line("sTAGEZ) SolgaleoX", 20), line("89/149", 530)), "010", "Solgaleo GX")
+        assertEquals(Outcome.Match, r.outcome)
+    }
+
     @Test fun cardShape() {
         assertTrue(PictureCheck.isCardShaped(630, 880))
         assertTrue(PictureCheck.isCardShaped(734, 1024))
