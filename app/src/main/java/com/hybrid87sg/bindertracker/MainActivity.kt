@@ -24,7 +24,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import android.net.Uri
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -292,20 +291,19 @@ private fun App(
         val fade = com.hybrid87sg.bindertracker.ui.three.PageLanding.revealFadeMillis()
         return if (wait > 0) fadeOut(tween(1, delayMillis = wait + fade + 100)) else fadeOut(openStay)
     }
-    // Between tabs: the screens slide the way you're going, so the screen moves
-    // with the holo pill. Tap a tab to the right and the new screen comes in
-    // from the right (from below on the unfolded side rail). [dir] is +1 or -1.
+    // Between tabs: the whole page slides across, with no fade. The old page and
+    // the new one stay joined edge to edge and move together, at the same speed
+    // as the holo pill. Tap a tab to the right and the new page comes in from the
+    // right, pushing the old one out to the left (up and down on the unfolded
+    // side rail, so the pages move the same way as the pill). [dir] is +1 or -1.
     val railTabs = LocalConfiguration.current.let { it.screenWidthDp >= 600 && it.screenHeightDp >= 480 }
+    val tabSlide = tween<IntOffset>(420, easing = Motion.Ease)
     fun tabOut(dir: Int): androidx.compose.animation.ExitTransition =
-        fadeOut(tween(200, easing = LinearOutSlowInEasing)) + (
-            if (railTabs) androidx.compose.animation.slideOutVertically(tween(260, easing = Motion.Ease)) { -dir * it / 10 }
-            else slideOutHorizontally(tween(260, easing = Motion.Ease)) { -dir * it / 10 }
-        )
+        if (railTabs) androidx.compose.animation.slideOutVertically(tabSlide) { -dir * it }
+        else slideOutHorizontally(tabSlide) { -dir * it }
     fun tabIn(dir: Int): androidx.compose.animation.EnterTransition =
-        fadeIn(tween(300, delayMillis = 60, easing = Motion.Ease)) + (
-            if (railTabs) slideInVertically(tween(420, delayMillis = 60, easing = Motion.Ease)) { dir * it / 8 }
-            else slideInHorizontally(tween(420, delayMillis = 60, easing = Motion.Ease)) { dir * it / 8 }
-        )
+        if (railTabs) slideInVertically(tabSlide) { dir * it }
+        else slideInHorizontally(tabSlide) { dir * it }
 
     // The tab bar: shown only on the four main screens, along the bottom when
     // folded and down the left side when unfolded (same test as the two-page spread).
