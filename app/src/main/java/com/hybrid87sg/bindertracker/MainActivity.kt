@@ -737,6 +737,7 @@ private fun App(
                         ghosts = ghosts,
                         onOpenGlossary = { showGlossary = true },
                         landingBinderId = b.id,
+                        landingColorHex = b.colorHex,
                         // Main set / Master set: this phone's own choice (anyone can flip it).
                         masterSet = b.countSecretRares,
                         onMasterSet = { on -> vm.setMasterSet(b.id, on) },

@@ -582,6 +582,9 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
             override fun onDown(e: MotionEvent): Boolean {
                 if (opening != null) return false
                 pressed = pick(e.x, e.y)?.also { it.liftTarget = 0.22f; dirty = true }
+                // Start getting its landing binder ready now, while the finger is still
+                // down, so the opening doesn't have to stop and wait for it.
+                pressed?.let { item -> usableShot(item)?.let { shot -> landingBuild(item, shot) } }
                 return true
             }
 
@@ -649,10 +652,7 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
         val cam = currentCam()
         item.liftTarget = 0f
         // The first page has left a picture of itself: land on that.
-        if (item.look.sheet != null && width > 0 && height > 0) {
-            val shot = runCatching { shotFor(item.look.id) }.getOrNull()
-            if (shot != null && shot.spread == spread && startLanding(item, shot, cam)) return
-        }
+        usableShot(item)?.let { shot -> if (startLanding(item, shot, cam)) return }
         // Where the closed binder sits in front of you: the open spread fills the width.
         val aspect = width.toFloat() / height
         val tanH = kotlin.math.tan(Math.toRadians(fovY / 2.0)).toFloat()
@@ -709,11 +709,12 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
         val item = opening ?: return
         landing?.let { stepLanding(it, now); return }
         val plan = openPlan ?: return
-        val t = ((now - openStart) / 1e6f / (if (plan.toPage) PAGE_MILLIS else OPEN_MILLIS)).coerceIn(0f, 1f)
-        val p1 = out(seg(t, 0f, 0.14f)); val p2 = ease(seg(t, 0.1f, 0.5f))
-        // Going to the page: the cover opens a little sooner, then the camera glides into the page.
-        val p3 = if (plan.toPage) ease(seg(t, 0.42f, 0.8f)) else ease(seg(t, 0.46f, 0.84f))
-        val p4 = if (plan.toPage) ease(seg(t, 0.6f, 0.95f)) else ease(seg(t, 0.8f, 1f))
+        val duration = if (plan.toPage) PAGE_MILLIS else OPEN_MILLIS
+        val t = ((now - openStart) / 1e6f / duration).coerceIn(0f, 1f)
+        // The same moves and timing as landing on a picture of the page (stepLanding),
+        // so a binder opens the same way whether or not its page has a picture yet.
+        val p1 = out(seg(t, 0f, 0.12f)); val p2 = ease(seg(t, 0.06f, 0.55f))
+        val p3 = ease(seg(t, 0.34f, 0.9f))
         var pos = plan.start + Vec3(0f, 0.12f * p1, 0.8f * p1)
         pos = mix(pos, plan.closed, p2)
         pos = mix(pos, plan.open, p3)
@@ -722,19 +723,23 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
         // The bottom tab bar goes away as the page screen comes in, so this view can
         // grow on the way: aim for where the cards are now, not where they were at the start.
         val end = plan.landing?.let { landingCam(plan.page, it) }
-        val eye = mix(plan.eye0, end?.first ?: plan.eyeEnd, p4)
-        val target = mix(plan.look0, end?.second ?: plan.lookEnd, p4)
-        val cam = Cam(eye, target, fovY, width.toFloat() / height)
-        placeCamera(cam)
-        // The fade sheet sits just in front of the camera.
-        placeDim(cam)
-        setDim(0.9f * ease(seg(t, 0.05f, 0.45f)), dimColor)
+        val g = glide(seg(t, 0.1f, 1f))
+        val eye = mix(plan.eye0, end?.first ?: plan.eyeEnd, g)
+        val target = mix(plan.look0, end?.second ?: plan.lookEnd, g)
+        placeCamera(Cam(eye, target, fovY, width.toFloat() / height))
+        // The room fades away into the app's background, just like landing on a picture
+        // (this used to darken the screen instead, which looked like a different opening).
+        textureView.alpha = 1f - smooth(seg(t, 0.04f, 0.42f))
         // The title fades away, so the binder may now rise above where it was.
         clipTo(topInset() * (1f - seg(t, 0.2f, 0.45f)))
         listener.onOpening(t)
-        if (!openSent && t >= (if (plan.toPage) 0.93f else 0.86f)) {
+        if (!openSent && t >= (if (plan.toPage) 0.6f else 0.86f)) {
             openSent = true
-            listener.onOpen(item.look.id, item.look.sheet?.pageId, 0L)
+            // Onto the page: like landing on a picture, the page screen waits until the
+            // binder has landed. Its 3D cards are close to, not exactly, the page screen's,
+            // so the page fades in gently (as for a picture that's out of date).
+            if (plan.toPage) listener.onOpen(item.look.id, item.look.sheet?.pageId, ((1f - t) * duration).toLong(), true)
+            else listener.onOpen(item.look.id, item.look.sheet?.pageId, 0L)
         }
         // Onto a page: stay on the last picture while the page screen fades in over it
         // (jumping back to the shelf here showed through the fade). The screen goes
@@ -751,6 +756,7 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
         setHinge(item, 0f)
         opening = null
         setDim(0f, dimColor)
+        textureView.alpha = 1f
         placeCamera(currentCam())
         clipTo(topInset())
         listener.onOpening(0f)
@@ -776,6 +782,7 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
     private class Landing(
         val item: Item,
         val shot: PageLanding.Shot,
+        val build: LandingBuild, // the binder with the picture inside (built away from the main thread)
         val height: Float, // how tall the binder is, so its inside has the page's shape
         val spread: Boolean,
         val dir: Int,
@@ -784,8 +791,7 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
         val centre: Vec3, // the middle of the picture, in the binder's own space
         val eye0: Vec3, val look0: Vec3,
     ) {
-        @Volatile var glb: ByteArray? = null
-        @Volatile var failed = false
+        var failed = false
         var asset: FilamentAsset? = null
         var ready = false
         var hinge = 0
@@ -798,31 +804,51 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
 
     private var landing: Landing? = null
 
-    /** Starts landing [item] on [shot]. False if the picture can't be used (then it opens the old way). */
-    private fun startLanding(item: Item, shot: PageLanding.Shot, cam: Cam): Boolean {
-        val l = layout ?: return false
-        if (shot.rect.size != 4) return false
+    /**
+     * The picture of [item]'s first page to land on, or null if there isn't a
+     * good one: none yet, from the other fold state, or taken with other colours
+     * (binder colour, page pattern or App colour changed since).
+     */
+    private fun usableShot(item: Item): PageLanding.Shot? {
+        if (item.look.sheet == null || width <= 0 || height <= 0) return null
+        val shot = runCatching { shotFor(item.look.id) }.getOrNull() ?: return null
+        if (shot.spread != spread || shot.rect.size != 4) return null
+        val style = shot.style
+        if (style != null && style != runCatching { PageLanding.styleOf(item.look.id, item.look.colorHex) }.getOrNull()) return null
+        return shot
+    }
+
+    /** A landing binder being built (away from the main thread), or built. */
+    private class LandingBuild(val key: String) {
+        @Volatile var glb: ByteArray? = null
+        @Volatile var failed = false
+    }
+
+    // The last landing binder built, kept so it's ready for the next tap on the same binder.
+    private var lastBuild: LandingBuild? = null
+
+    /** How tall the landing binder is for [shot], so its inside has the page's shape. */
+    private fun landingHeight(shot: PageLanding.Shot): Float {
         val fw = shot.rect[2] - shot.rect[0]
         val fh = shot.rect[3] - shot.rect[1]
-        if (fw < 2f || fh < 2f) return false
         val C = BinderModel.COVER
-        val spread = shot.spread
-        val dir = item.look.dir
-        val h = (if (spread) 2f * C else C) * fh / fw
-        // In front of you, about where the open binder used to stop.
-        val aspect = width.toFloat() / height
-        val tanH = kotlin.math.tan(Math.toRadians(fovY / 2.0)).toFloat()
-        val dist = max(2f * C * 1.04f / (2f * tanH * aspect), h * 1.1f / (2f * tanH))
-        val middle = cam.eye + cam.forward * dist
-        val centre = Vec3(if (spread) 0f else dir * C / 2f, h / 2f, BinderModel.SHOT_Z)
-        val plan = Landing(
-            item, shot, h, spread, dir,
-            start = item.spot + Vec3(0f, item.lift * 0.25f, item.lift), turn = l.turn,
-            root = middle - centre, centre = centre,
-            eye0 = cam.eye, look0 = cam.target,
-        )
-        // Build the landing binder away from the main thread.
+        return (if (shot.spread) 2f * C else C) * fh / fw
+    }
+
+    /** Builds the landing binder for [item] and [shot], or gives the one already built or on its way. */
+    private fun landingBuild(item: Item, shot: PageLanding.Shot): LandingBuild? {
+        if (shot.rect.size != 4) return null
+        val fw = shot.rect[2] - shot.rect[0]
+        val fh = shot.rect[3] - shot.rect[1]
+        if (fw < 2f || fh < 2f) return null
+        val h = landingHeight(shot)
         val look = item.look
+        val key = "${look.id}|${shot.file.path}|${shot.version}|$h|${shot.spread}|${look.colorHex}|${look.picturePath}|${look.dir}"
+        lastBuild?.let { if (it.key == key && !it.failed) return it }
+        val build = LandingBuild(key)
+        lastBuild = build
+        val dir = look.dir
+        val spread = shot.spread
         Thread {
             try {
                 val bytes = shot.file.readBytes()
@@ -830,15 +856,38 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
                 val pictures = BinderPaint.pictures(look.copy(sheet = null), cover)
                 cover?.recycle()
                 val c = BinderPaint.parse(look.colorHex)
-                plan.glb = BinderModel.buildLanding(
+                build.glb = BinderModel.buildLanding(
                     dir,
                     floatArrayOf(BinderModel.lin(android.graphics.Color.red(c)), BinderModel.lin(android.graphics.Color.green(c)), BinderModel.lin(android.graphics.Color.blue(c))),
                     pictures, bytes, h, spread,
                 )
             } catch (e: Throwable) {
-                plan.failed = true
+                build.failed = true
             }
         }.start()
+        return build
+    }
+
+    /** Starts landing [item] on [shot]. False if the picture can't be used (then it opens the old way). */
+    private fun startLanding(item: Item, shot: PageLanding.Shot, cam: Cam): Boolean {
+        val l = layout ?: return false
+        val build = landingBuild(item, shot) ?: return false
+        val C = BinderModel.COVER
+        val spread = shot.spread
+        val dir = item.look.dir
+        val h = landingHeight(shot)
+        // In front of you, about where the open binder used to stop.
+        val aspect = width.toFloat() / height
+        val tanH = kotlin.math.tan(Math.toRadians(fovY / 2.0)).toFloat()
+        val dist = max(2f * C * 1.04f / (2f * tanH * aspect), h * 1.1f / (2f * tanH))
+        val middle = cam.eye + cam.forward * dist
+        val centre = Vec3(if (spread) 0f else dir * C / 2f, h / 2f, BinderModel.SHOT_Z)
+        val plan = Landing(
+            item, shot, build, h, spread, dir,
+            start = item.spot + Vec3(0f, item.lift * 0.25f, item.lift), turn = l.turn,
+            root = middle - centre, centre = centre,
+            eye0 = cam.eye, look0 = cam.target,
+        )
         // Draw it in front, over the fading room. Colours exactly as they are, and
         // no smoothing, so the picture is as sharp as the page screen.
         scene.removeEntities(item.asset.entities)
@@ -857,10 +906,11 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
 
     /** Loads the landing binder once it's built, a little each frame, then swaps it in. */
     private fun loadLanding(plan: Landing) {
+        if (plan.build.failed) plan.failed = true
         if (plan.ready || plan.failed) return
         val asset = plan.asset
         if (asset == null) {
-            val glb = plan.glb ?: return
+            val glb = plan.build.glb ?: return
             val buffer = ByteBuffer.allocateDirect(glb.size).order(ByteOrder.nativeOrder()).put(glb)
             buffer.flip()
             val a = loader.createAsset(buffer)
@@ -870,7 +920,6 @@ internal class ShelfStage(context: Context, private val listener: Listener) : Ui
                 return
             }
             plan.asset = a
-            plan.glb = null
             return
         }
         landingResources.asyncUpdateLoad()

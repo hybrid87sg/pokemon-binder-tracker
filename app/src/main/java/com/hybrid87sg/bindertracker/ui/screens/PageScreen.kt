@@ -240,6 +240,8 @@ fun PageScreen(
     // The binder's ID: its first page leaves a picture of itself for the 3D binder
     // on the shelf to open onto (see PageLanding). Null = don't.
     landingBinderId: String? = null,
+    // The binder's colour as saved (e.g. "#C8323A"), so the picture knows which colours it was taken with.
+    landingColorHex: String? = null,
     // This phone's Main set / Master set choice for the binder (null = no switch), and changing it.
     masterSet: Boolean? = null,
     onMasterSet: (Boolean) -> Unit = {},
@@ -386,15 +388,24 @@ fun PageScreen(
         (spreadPockets[id] ?: pageCards[id].orEmpty()).map { Triple(it.cardId, it.isEmpty, it.position) } to
             ghosts[id].orEmpty().mapValues { it.value.id }
     } else null
-    LaunchedEffect(pageId, columns, rows, config.screenWidthDp, config.screenHeightDp, open, editing, pageLook, pageGhostLook, secondPageLook, filter.active, pattern) {
+    // (And when the binder colour, page pattern or App colour change: they're in the picture too.)
+    val shotStyle = landingBinderId?.let { com.hybrid87sg.bindertracker.ui.three.PageLanding.styleOf(it, landingColorHex) }
+    LaunchedEffect(pageId, columns, rows, config.screenWidthDp, config.screenHeightDp, open, editing, pageLook, pageGhostLook, secondPageLook, filter.active, pattern, shotStyle) {
         if (open && pageId != pageIds.firstOrNull()) return@LaunchedEffect
         // Not while Page pattern is open: the page is squeezed (or alone) beside the editor.
         // Not while a filter is on: the page is dimmed or swapped for results. (Clearing it takes the picture.)
         if (filter.active) return@LaunchedEffect
         lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
-        delay(1200)
         val count = columns * rows
         if (count <= 0) return@LaunchedEffect
+        // Wait until the page has settled, then take the picture straight away (it used
+        // to wait 1.2 seconds, so leaving page 1 quickly meant no picture and a different
+        // opening next time). Just opened from the 3D binder: the cards are already in
+        // place, so only wait for the page to show. Otherwise wait for the cards to pop in.
+        val pl = com.hybrid87sg.bindertracker.ui.three.PageLanding
+        val settle = if (pl.arriving) pl.revealDelay() + pl.revealFadeMillis() + 200
+            else 80 + 45 * count * (if (open) 2 else 1) + 340 + 150
+        delay(settle.coerceIn(300, 1200).toLong())
         // The pockets (and so the cards' places) can still be loading: keep looking
         // for a little while, and note the spots once the page is ready and still.
         var rects: List<Float>? = null
@@ -402,6 +413,8 @@ fun PageScreen(
             if (attempt > 0) delay(300)
             // (Not while editing: the Delete page bar makes the page smaller.)
             if (editing || turnState.direction != 0 || drag.origin != null || landingPockets.size != count) continue
+            // (Not while a rare card's shine is sweeping across it.)
+            if (com.hybrid87sg.bindertracker.ui.three.PageLanding.sweeping > 0) continue
             val screen = drag.screen?.takeIf { it.isAttached } ?: continue
             val o = screen.localToWindow(Offset.Zero)
             val cards = (0 until count).map { drag.cardRects[it] }
@@ -431,7 +444,7 @@ fun PageScreen(
             withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val soft = if (picture.config == android.graphics.Bitmap.Config.HARDWARE) picture.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else picture
                 if (soft != null) {
-                    com.hybrid87sg.bindertracker.ui.three.PageLanding.saveShot(landingContext, key, soft, listOf(area.left, area.top, area.right, area.bottom), open, shotLook)
+                    com.hybrid87sg.bindertracker.ui.three.PageLanding.saveShot(landingContext, key, soft, listOf(area.left, area.top, area.right, area.bottom), open, shotLook, shotStyle)
                 }
             }
         }
@@ -1943,25 +1956,31 @@ private fun PocketTile(
         val wasGhost = seenGhost
         seenCard = pocket.cardId
         if (arrived) {
-            if (wasGhost) {
-                fill.snapTo(0f)
-                tick.snapTo(0f)
-                filling = true
-                // Let the page's own pop-in finish first.
-                delay(300L + order * 45L)
-                launch { fill.animateTo(1f, tween(900, easing = Motion.Ease)) }
-                delay(800)
-                tick.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
-                delay(900)
-                tick.animateTo(0f, tween(Motion.Short))
-                filling = false
-            } else {
-                drop.snapTo(0f)
-                gleam.snapTo(0f)
-                delay(300L + order * 45L)
-                // A soft spring, so it dips a touch below its spot and settles back.
-                drop.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow))
-                gleam.animateTo(1f, tween(600, easing = Motion.Ease))
+            // (The page's picture for the 3D binder waits until this has played.)
+            com.hybrid87sg.bindertracker.ui.three.PageLanding.sweeping++
+            try {
+                if (wasGhost) {
+                    fill.snapTo(0f)
+                    tick.snapTo(0f)
+                    filling = true
+                    // Let the page's own pop-in finish first.
+                    delay(300L + order * 45L)
+                    launch { fill.animateTo(1f, tween(900, easing = Motion.Ease)) }
+                    delay(800)
+                    tick.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
+                    delay(900)
+                    tick.animateTo(0f, tween(Motion.Short))
+                    filling = false
+                } else {
+                    drop.snapTo(0f)
+                    gleam.snapTo(0f)
+                    delay(300L + order * 45L)
+                    // A soft spring, so it dips a touch below its spot and settles back.
+                    drop.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow))
+                    gleam.animateTo(1f, tween(600, easing = Motion.Ease))
+                }
+            } finally {
+                com.hybrid87sg.bindertracker.ui.three.PageLanding.let { it.sweeping = maxOf(0, it.sweeping - 1) }
             }
         }
     }
@@ -1970,8 +1989,14 @@ private fun PocketTile(
     val sweep = remember { Animatable(0f) }
     LaunchedEffect(shiny, live) {
         if (shiny && live && sweep.value == 0f) {
-            delay(450L + order * 45L)
-            sweep.animateTo(1f, tween(1100, easing = Motion.Ease))
+            // (The page's picture for the 3D binder waits until the shine has passed.)
+            com.hybrid87sg.bindertracker.ui.three.PageLanding.sweeping++
+            try {
+                delay(450L + order * 45L)
+                sweep.animateTo(1f, tween(1100, easing = Motion.Ease))
+            } finally {
+                com.hybrid87sg.bindertracker.ui.three.PageLanding.let { it.sweeping = maxOf(0, it.sweeping - 1) }
+            }
         }
     }
 
