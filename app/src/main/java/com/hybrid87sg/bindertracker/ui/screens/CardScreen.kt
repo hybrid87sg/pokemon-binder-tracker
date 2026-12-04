@@ -80,6 +80,9 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.PI
+import kotlin.math.sin
+import androidx.compose.animation.core.LinearEasing
 import kotlin.math.max
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -358,10 +361,27 @@ fun CardScreen(
     }
     // Use my picture: the photo picker, the check and the Undo note (see MyPicture.kt).
     val myPictureState = rememberMyPicture(card, myPicture)
+    // The card gives a little wiggle when the Pokémon's cry plays.
+    val wiggle = remember(card.id) { Animatable(0f) }
+    val wiggleCard: () -> Unit = {
+        scope.launch {
+            wiggle.snapTo(0f)
+            wiggle.animateTo(1f, tween(500, easing = LinearEasing))
+            wiggle.snapTo(0f)
+        }
+    }
     val picture = @Composable { modifier: Modifier ->
         Box(
             modifier.cardFlight(flightKey).graphicsLayer {
                 rotationY = spin.value * 360f
+                // One quick bump and wobble, then still (sin goes up and back down once).
+                val w = wiggle.value
+                if (w > 0f) {
+                    val bump = sin(w * PI.toFloat()) * 0.035f
+                    scaleX = 1f + bump
+                    scaleY = 1f + bump
+                    rotationZ = sin(w * 3f * PI.toFloat()) * (1f - w) * 2.5f
+                }
                 // Far enough away that the turn looks natural, not stretched.
                 cameraDistance = 16f * density
             }.touchTilt(tilt, scope, enabled = tiltReady),
@@ -398,7 +418,13 @@ fun CardScreen(
         }
     }
     val info = @Composable {
-        CardInfo(card, details, failed, onRetry, rates, ratesLoaded, missing, onPutIn, onScanInto, slideIn) {
+        CardInfo(
+            card, details, failed, onRetry, rates, ratesLoaded, missing, onPutIn, onScanInto, slideIn,
+            // Pokémon cards get a speaker next to the name (not Trainers or Energy).
+            cry = dexSlots.firstOrNull()?.let { slot ->
+                { CryButton(slot.dexId, slot.info?.name ?: card.name, onPlay = wiggleCard) }
+            },
+        ) {
             dexSlots.forEach { slot ->
                 PokedexBox(
                     slot = slot,
@@ -512,13 +538,18 @@ private fun CardInfo(
     onPutIn: (Checklist.Spot) -> Unit,
     onScanInto: (Checklist.Spot) -> Unit,
     slideIn: Modifier,
+    // The speaker button beside the name (null = no button).
+    cry: (@Composable () -> Unit)? = null,
     // The Pokédex box(es), between the name and the prices.
     pokedex: @Composable () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(slideIn, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // The name as a big bold heading (Material 3 Expressive).
-            Text(card.name, style = MaterialTheme.typography.headlineLarge)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(card.name, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f, fill = false))
+                cry?.invoke()
+            }
             Text(
                 listOfNotNull(card.setName, "#${card.number}", details?.rarity?.takeUnless { it.equals("None", ignoreCase = true) }).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
