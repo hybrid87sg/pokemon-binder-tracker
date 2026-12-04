@@ -105,8 +105,10 @@ import com.hybrid87sg.bindertracker.ui.components.CoverLook
 import com.hybrid87sg.bindertracker.ui.components.ShelfFit
 import com.hybrid87sg.bindertracker.ui.components.rememberCoverBitmaps
 import com.hybrid87sg.bindertracker.ui.components.turnedBinder
+import com.hybrid87sg.bindertracker.ui.components.drawCover
+import androidx.compose.foundation.layout.aspectRatio
 
-private const val SPINES_PER_ROW = 4
+private const val SPINES_PER_ROW = 5
 private val SpineHeight = 280.dp
 
 /** One slot on a shelf row: either a binder, or the "Add binder" button. */
@@ -152,8 +154,9 @@ fun ShelfScreen(
     onLookChange: ((ShelfLook) -> Unit)? = null,
 ) {
     val coverBitmaps = rememberCoverBitmaps(covers)
-    // Real 3D binders, when switched on and this phone can run the 3D engine.
-    val use3D = look.threeD && binders.isNotEmpty() && com.hybrid87sg.bindertracker.ui.three.Engine3D.ready
+    // The shelf is always the flat drawn one now: binders are "2.5D" drawings that
+    // turn and open with perspective (see BinderOpen). The 3D engine isn't used.
+    val use3D = false
     // How far a binder has got opening (0 to 1); the title fades out as it opens.
     var opening by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     // Edit shelf, open as a sheet over the shelf. Back closes it.
@@ -172,7 +175,32 @@ fun ShelfScreen(
     // All binders, then the "Add binder" slot, cut into rows of 4.
     // (Folded, the floating "New binder" button adds binders instead of the empty slot.)
     val items: List<ShelfItem> = binders.map { ShelfItem.BinderItem(it) } + (if (wide) listOf(ShelfItem.AddItem) else emptyList())
-    val rows = items.chunked(SPINES_PER_ROW)
+    // Spine side: 5 binders a row folded, 8 unfolded.
+    val perRow = if (wide) 8 else SPINES_PER_ROW
+    val rows = items.chunked(perRow)
+    // Cover side: 2 covers a row folded, 4 unfolded.
+    val coverRows = binders.chunked(if (wide) 4 else 2)
+    val coverSide = look.view == com.hybrid87sg.bindertracker.data.ShelfView.Cover
+    // Where each binder stands on the screen, so it can fly from there when opened.
+    val spots = remember { HashMap<String, androidx.compose.ui.geometry.Rect>() }
+    // Tap a binder: it opens with the 2.5D opening (if it has pages), then shows its first page.
+    val openFromShelf: (Binder, Boolean) -> Unit = { b, fromSpine ->
+        val spot = spots[b.id]
+        if (spot != null && firstPages.containsKey(b.id)) {
+            com.hybrid87sg.bindertracker.ui.components.BinderOpen.open(
+                id = b.id,
+                source = spot,
+                fromSpine = fromSpine,
+                wide = wide,
+                cover = coverLook(b.name, b.colorHex, coverBitmaps[b.id], covers[b.id]),
+                spineName = b.name,
+                spineTag = if (b.isShared) "Shared" else b.sizeLabel,
+                spinePicture = coverBitmaps[b.id],
+                spineFill = fill[b.id]?.fraction ?: 0f,
+            )
+        }
+        onOpenBinder(b)
+    }
 
     // Where the title and totals end (in the window), so the 3D shelf keeps its binders below them.
     var headerBottom by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -298,8 +326,8 @@ fun ShelfScreen(
                 // A bigger, bolder title (Material 3 Expressive).
                 Text("My binders", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 44.sp, lineHeight = 46.sp), maxLines = 1, modifier = Modifier.weight(1f))
             }
-            // Spine side / Cover side as one joined button group (only on the 3D shelf).
-            if (use3D && onLookChange != null) {
+            // Spine side / Cover side as one joined button group.
+            if (onLookChange != null && binders.isNotEmpty()) {
                 val views = listOf(com.hybrid87sg.bindertracker.data.ShelfView.Spine, com.hybrid87sg.bindertracker.data.ShelfView.Cover)
                 com.hybrid87sg.bindertracker.ui.components.ButtonGroup(
                     options = listOf("Spine side", "Cover side"),
@@ -338,7 +366,37 @@ fun ShelfScreen(
                 .onGloballyPositioned { headerBottom = it.boundsInWindow().bottom },
         )
 
-        if (!use3D) {
+        if (!use3D && coverSide) {
+            // Cover side: the binders' front covers in a grid, with name and count under each.
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (wide) 0.dp else NewBinderClearance)),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                itemsIndexed(coverRows) { rowIndex, row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        row.forEachIndexed { i, b ->
+                            val order = rowIndex * (if (wide) 4 else 2) + i
+                            val inT = arrive(playIntro, delayMillis = 80 + order * 70, durationMillis = 460)
+                            CoverTile(
+                                binder = b,
+                                fill = fill[b.id],
+                                cover = coverLook(b.name, b.colorHex, coverBitmaps[b.id], covers[b.id]),
+                                missing = missing[b.id]?.takeIf { it.total > 0 }?.missing,
+                                hidden = com.hybrid87sg.bindertracker.ui.components.BinderOpen.hides(b.id),
+                                inT = inT,
+                                onPlaced = { spots[b.id] = it },
+                                onClick = { openFromShelf(b, false) },
+                                onLongClick = { if (b.canEdit) onEditBinder(b) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        // Keep the last row's covers the same size as the others.
+                        repeat((if (wide) 4 else 2) - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        } else if (!use3D) {
         // LazyColumn only builds the rows that are on screen, so a shelf
         // with many binders still scrolls smoothly.
         LazyColumn(
@@ -360,7 +418,7 @@ fun ShelfScreen(
                         .padding(top = 16.dp),
                 ) {
                     BoxWithConstraints(Modifier.fillMaxWidth().height(SpineHeight).padding(horizontal = 12.dp)) {
-                    val setup = shelfSetup(look, maxWidth, SPINES_PER_ROW)
+                    val setup = shelfSetup(look, maxWidth, perRow)
                     Row(
                         Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(setup.gap),
@@ -370,13 +428,14 @@ fun ShelfScreen(
                         if (setup.turn != null && !look.coversOnRight) Spacer(Modifier.width((setup.reach - setup.gap).coerceAtLeast(0.dp)))
                         row.forEachIndexed { i, item ->
                             // Each binder slides up onto the shelf, one after another.
-                            val order = rowIndex * SPINES_PER_ROW + i
+                            val order = rowIndex * perRow + i
                             val inT = arrive(playIntro, delayMillis = 80 + order * 70, durationMillis = 460)
                             val slide = Modifier
                                 // The binder nearer you stands in front of its neighbour's cover.
                                 .zIndex(if (look.coversOnRight) i.toFloat() else -i.toFloat())
                                 .graphicsLayer {
-                                    alpha = inT
+                                    // (Hidden while it's flying off to open, or back onto the shelf.)
+                                    alpha = if (item is ShelfItem.BinderItem && com.hybrid87sg.bindertracker.ui.components.BinderOpen.hides(item.binder.id)) 0f else inT
                                     translationY = (1f - inT) * 48.dp.toPx()
                                     // Fade without an off-screen picture, so the cover isn't cut off.
                                     compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -389,7 +448,8 @@ fun ShelfScreen(
                                         grow = inT,
                                         setup = setup,
                                         cover = coverLook(item.binder.name, item.binder.colorHex, coverBitmaps[item.binder.id], covers[item.binder.id]),
-                                        onClick = { onOpenBinder(item.binder) },
+                                        onClick = { openFromShelf(item.binder, true) },
+                                        onPlaced = { spots[item.binder.id] = it },
                                         // Hold: Edit binder, for binders you can edit.
                                         onLongClick = { if (item.binder.canEdit) onEditBinder(item.binder) },
                                         picture = coverBitmaps[item.binder.id],
@@ -543,6 +603,8 @@ private fun BinderSpine(
     setup: ShelfSetup? = null,
     cover: CoverLook? = null,
     picture: ImageBitmap? = null,
+    // Where the binder is on the screen (in the window), whenever it moves.
+    onPlaced: (androidx.compose.ui.geometry.Rect) -> Unit = {},
 ) {
     val turn = setup?.turn
     val haptics = LocalHapticFeedback.current
@@ -564,6 +626,7 @@ private fun BinderSpine(
         fill = fill * grow,
         picture = picture,
         modifier = modifier
+            .onGloballyPositioned { onPlaced(it.boundsInWindow()) }
             .graphicsLayer {
                 translationY = -lift * 12.dp.toPx()
                 scaleX = 1f + lift * 0.05f
@@ -831,5 +894,87 @@ private fun ShareBinderPicker(binders: List<Binder>, onPick: (Binder) -> Unit, o
                 }
             }
         }
+    }
+}
+
+/**
+ * One binder on Cover side: its front cover (lifts a little while pressed), then
+ * its name and how full it is. Tap opens it, hold opens Edit binder.
+ */
+@Composable
+private fun CoverTile(
+    binder: Binder,
+    fill: BinderFill?,
+    cover: CoverLook,
+    missing: Int?,
+    hidden: Boolean,
+    inT: Float,
+    onPlaced: (androidx.compose.ui.geometry.Rect) -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val lift by animateFloatAsState(if (pressed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "lift")
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val shape = RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+    Column(
+        modifier.graphicsLayer {
+            alpha = inT
+            translationY = (1f - inT) * 48.dp.toPx()
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Box {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.78f)
+                    .onGloballyPositioned { onPlaced(it.boundsInWindow()) }
+                    .graphicsLayer {
+                        // (Hidden while it's flying off to open, or back onto the shelf.)
+                        alpha = if (hidden) 0f else 1f
+                        translationY = -lift * 8.dp.toPx()
+                        scaleX = 1f + lift * 0.03f
+                        scaleY = 1f + lift * 0.03f
+                    }
+                    .shadow((6f + 6f * lift).dp, shape, clip = false, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
+                    .drawBehind { drawCover(size, cover, hingeOnLeft = true, measurer = measurer) }
+                    .combinedClickable(
+                        interactionSource = press,
+                        indication = null,
+                        onClickLabel = "Open",
+                        onLongClickLabel = "Edit binder",
+                        onClick = onClick,
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongClick()
+                        },
+                    )
+                    .semantics {
+                        contentDescription = "Binder ${binder.name}, ${binder.sizeLabel}" +
+                            if (binder.isOwner) { if (binder.isShared) ", shared" else "" } else ", shared by ${binder.ownerName ?: "a friend"}"
+                    },
+            )
+            if (missing != null && !hidden) {
+                MissingBadge(missing, pop = inT, modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-8).dp))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(binder.name, style = MaterialTheme.typography.titleSmall, color = AppColors.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+        Text(
+            when {
+                binder.isShared -> "Shared · ${fill?.filled ?: 0} ${if ((fill?.filled ?: 0) == 1) "card" else "cards"}"
+                fill == null || fill.total == 0 -> "No pages yet"
+                else -> "${fill.filled} of ${fill.total}"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.Muted,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
     }
 }

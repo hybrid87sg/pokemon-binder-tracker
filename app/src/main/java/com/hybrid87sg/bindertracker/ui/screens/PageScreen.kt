@@ -360,15 +360,7 @@ fun PageScreen(
     val open = wideScreen && here >= 0
     // The Page pattern panel: the right half when unfolded, the bottom of the screen when folded.
 
-    // Note where this page's cards sit on the screen once it has settled, so the
-    // 3D binder on the shelf can open with its cards in exactly these spots and
-    // hand over to this screen without a jump (see PageLanding). Folded, every
-    // page sits in the same place; unfolded, only the first page is the one it opens onto.
-    val landingContext = androidx.compose.ui.platform.LocalContext.current
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    // (The pockets can arrive after the screen first appears, so read the latest ones.)
-    val landingPockets by rememberUpdatedState(pockets)
-    // The binder area (cover, rings, page) drawn through a layer, so a picture of it can be taken.
+    // The binder area (cover, rings, page) drawn through a layer, so the opening binder can show it.
     val shotLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     var shotRect by remember { mutableStateOf<Rect?>(null) }
     val shotArea = Modifier
@@ -377,63 +369,12 @@ fun PageScreen(
             drawLayer(shotLayer)
         }
         .onGloballyPositioned { shotRect = it.boundsInWindow() }
-    // (A new picture whenever the cards on the page change.)
-    val pageLook = pockets.map { Triple(it.cardId, it.isEmpty, it.position) }.hashCode()
-    // (Also when the grey missing cards change: they're in the picture too.)
-    val pageGhostLook = ghosts[pageId].orEmpty().mapValues { it.value.id }
-    // Unfolded, the picture shows page 2 as well: take a new one when it changes too.
-    val secondPageLook = if (open && pageId == pageIds.firstOrNull()) pageIds.getOrNull(1)?.let { id ->
-        (spreadPockets[id] ?: pageCards[id].orEmpty()).map { Triple(it.cardId, it.isEmpty, it.position) } to
-            ghosts[id].orEmpty().mapValues { it.value.id }
-    } else null
-    LaunchedEffect(pageId, columns, rows, config.screenWidthDp, config.screenHeightDp, open, editing, pageLook, pageGhostLook, secondPageLook, filter.active, pattern) {
-        if (open && pageId != pageIds.firstOrNull()) return@LaunchedEffect
-        // Not while Page pattern is open: the page is squeezed (or alone) beside the editor.
-        // Not while a filter is on: the page is dimmed or swapped for results. (Clearing it takes the picture.)
-        if (filter.active) return@LaunchedEffect
-        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
-        delay(1200)
-        val count = columns * rows
-        if (count <= 0) return@LaunchedEffect
-        // The pockets (and so the cards' places) can still be loading: keep looking
-        // for a little while, and note the spots once the page is ready and still.
-        var rects: List<Float>? = null
-        for (attempt in 0 until 30) {
-            if (attempt > 0) delay(300)
-            // (Not while editing: the Delete page bar makes the page smaller.)
-            if (editing || turnState.direction != 0 || drag.origin != null || landingPockets.size != count) continue
-            val screen = drag.screen?.takeIf { it.isAttached } ?: continue
-            val o = screen.localToWindow(Offset.Zero)
-            val cards = (0 until count).map { drag.cardRects[it] }
-            if (cards.any { it == null }) continue
-            rects = cards.filterNotNull().flatMap { r -> listOf(r.left + o.x, r.top + o.y, r.right + o.x, r.bottom + o.y) }
-            break
-        }
-        if (rects == null) return@LaunchedEffect
-        com.hybrid87sg.bindertracker.ui.three.PageLanding.record(
-            landingContext,
-            com.hybrid87sg.bindertracker.ui.three.PageLanding.key(columns, rows, config.screenWidthDp, config.screenHeightDp),
-            rects,
-        )
-        // The first page: keep a picture of the whole binder area for the 3D binder.
-        if (landingBinderId != null && pageId == pageIds.firstOrNull()) {
-            val area = shotRect ?: return@LaunchedEffect
-            if (area.width < 1f || area.height < 1f) return@LaunchedEffect
-            val picture = runCatching { shotLayer.toImageBitmap().asAndroidBitmap() }.getOrNull() ?: return@LaunchedEffect
-            val key = com.hybrid87sg.bindertracker.ui.three.PageLanding.shotKey(landingBinderId, config.screenWidthDp, config.screenHeightDp, AppColors.isDark)
-            // What's on the page in this picture, so the shelf can tell if it goes out of date.
-            val shotLook = com.hybrid87sg.bindertracker.ui.three.PageLanding.lookOf(
-                columns, rows,
-                landingPockets.map { p ->
-                    p.position to (pageGhostLook[p.position]?.let { "g$it" } ?: if (p.isEmpty) "E" else p.cardId ?: "-")
-                },
-            )
-            withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val soft = if (picture.config == android.graphics.Bitmap.Config.HARDWARE) picture.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else picture
-                if (soft != null) {
-                    com.hybrid87sg.bindertracker.ui.three.PageLanding.saveShot(landingContext, key, soft, listOf(area.left, area.top, area.right, area.bottom), open, shotLook)
-                }
-            }
+    // Share the binder area with the binder opening from the shelf: its cover
+    // swings open onto this very drawing, and closes over it on the way back (see BinderOpen).
+    if (landingBinderId != null) {
+        SideEffect { com.hybrid87sg.bindertracker.ui.components.BinderOpen.pageShows(landingBinderId, shotLayer, shotRect) }
+        androidx.compose.runtime.DisposableEffect(landingBinderId, shotLayer) {
+            onDispose { com.hybrid87sg.bindertracker.ui.components.BinderOpen.pageGone(landingBinderId, shotLayer) }
         }
     }
     // While a card is being dragged, the pages can turn under it (hold it at the

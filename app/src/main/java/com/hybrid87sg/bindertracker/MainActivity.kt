@@ -74,6 +74,8 @@ import com.hybrid87sg.bindertracker.ui.components.LocalCardBack
 import com.hybrid87sg.bindertracker.data.ExpansionCount
 import com.hybrid87sg.bindertracker.data.ExpansionOption
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import com.hybrid87sg.bindertracker.ui.screens.MissingCardsScreen
 import com.hybrid87sg.bindertracker.data.Card
@@ -284,7 +286,9 @@ private fun App(
     fun openIn(): androidx.compose.animation.EnterTransition {
         val wait = com.hybrid87sg.bindertracker.ui.three.PageLanding.revealDelay()
         val fade = com.hybrid87sg.bindertracker.ui.three.PageLanding.revealFadeMillis()
-        return if (wait > 0) fadeIn(tween(fade, delayMillis = wait, easing = LinearEasing)) else fadeIn(openFade)
+        // (Not quite 0 while it waits: the page must still draw, as the opening binder
+        // shows the page screen's own drawing of the binder, see BinderOpen.)
+        return if (wait > 0) fadeIn(tween(fade, delayMillis = wait, easing = LinearEasing), initialAlpha = 0.004f) else fadeIn(openFade)
     }
     fun openOut(): androidx.compose.animation.ExitTransition {
         val wait = com.hybrid87sg.bindertracker.ui.three.PageLanding.revealDelay()
@@ -361,8 +365,10 @@ private fun App(
         enterTransition = { if (tabHop()) tabIn(tabDir()) else if (cardHop()) fadeIn(flyFade) else if (openHop()) openIn() else slideInHorizontally(slide) { it / 3 } + fadeIn(fade) },
         exitTransition = { if (tabHop()) tabOut(tabDir()) else if (cardHop()) fadeOut(flyFade) else if (openHop()) openOut() else slideOutHorizontally(slide) { -it / 6 } + fadeOut(fade) },
         // Closing the card screen is a quick fade (no flight back).
-        popEnterTransition = { if (tabHop()) tabIn(tabDir()) else if (cardHop()) fadeIn(fade) else slideInHorizontally(slide) { -it / 6 } + fadeIn(fade) },
-        popExitTransition = { if (tabHop()) tabOut(tabDir()) else if (cardHop()) fadeOut(fade) else slideOutHorizontally(slide) { it / 3 } + fadeOut(fade) },
+        // Back from a binder's page to the shelf: the binder flies back onto the shelf over both
+        // screens (see BinderOpen), so the shelf is simply there underneath and the page goes at once.
+        popEnterTransition = { if (closeHop()) androidx.compose.animation.EnterTransition.None else if (tabHop()) tabIn(tabDir()) else if (cardHop()) fadeIn(fade) else slideInHorizontally(slide) { -it / 6 } + fadeIn(fade) },
+        popExitTransition = { if (closeHop()) fadeOut(tween(90)) else if (tabHop()) tabOut(tabDir()) else if (cardHop()) fadeOut(fade) else slideOutHorizontally(slide) { it / 3 } + fadeOut(fade) },
     ) {
         composable("shelf") {
             val binders by vm.binders.collectAsStateWithLifecycle()
@@ -646,7 +652,22 @@ private fun App(
             }
             val pockets = pocketsById[pageId].orEmpty()
             // Back from a page goes straight to the shelf (the page list is the Glossary pop-up now).
-            val backToShelf = { if (!nav.popBackStack("shelf", inclusive = false)) nav.popBackStack() }
+            val closeScope = rememberCoroutineScope()
+            val backToShelf: () -> Unit = {
+                val pop = { if (!nav.popBackStack("shelf", inclusive = false)) nav.popBackStack() }
+                // Opened from the shelf: the binder closes and flies back onto it (see BinderOpen).
+                if (com.hybrid87sg.bindertracker.ui.components.BinderOpen.canClose(page?.binderId, wide) &&
+                    nav.previousBackStackEntry?.destination?.route == "shelf"
+                ) {
+                    closeScope.launch {
+                        com.hybrid87sg.bindertracker.ui.components.BinderOpen.close()
+                        pop()
+                    }
+                } else {
+                    com.hybrid87sg.bindertracker.ui.components.BinderOpen.cancel()
+                    pop()
+                }
+            }
             BackHandler { backToShelf() }
             var showGlossary by rememberSaveable { mutableStateOf(false) }
             page?.let { p ->
@@ -929,6 +950,8 @@ private fun App(
             )
         }
     }
+    // A binder opening from the shelf (or closing back onto it), over everything.
+    com.hybrid87sg.bindertracker.ui.components.BinderOpenOverlay()
     }
     }
     }
@@ -957,6 +980,11 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDir(): Int {
 /** A 3D binder opening onto its first page: the page fades in where the binder's page was. */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.openHop(): Boolean =
     initialState.destination.route == "shelf" && targetState.destination.route == "page/{pageId}"
+
+/** Back from a binder's page to the shelf while the binder flies back onto it (see BinderOpen). */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.closeHop(): Boolean =
+    initialState.destination.route == "page/{pageId}" && targetState.destination.route == "shelf" &&
+        com.hybrid87sg.bindertracker.ui.components.BinderOpen.phase == com.hybrid87sg.bindertracker.ui.components.BinderOpen.Phase.Closing
 
 /** Going to or from the card screen, where a card flies instead of the screens sliding. */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.cardHop(): Boolean =

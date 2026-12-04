@@ -102,7 +102,24 @@ object PageLanding {
      * the screen it was. The 3D binder is painted with it, so when it lands the
      * page screen can take over with nothing changing.
      */
-    class Shot(val file: java.io.File, val rect: List<Float>, val spread: Boolean, val version: Long, val look: Int? = null)
+    class Shot(val file: java.io.File, val rect: List<Float>, val spread: Boolean, val version: Long, val look: Int? = null, val style: Int? = null)
+
+    /**
+     * A short fingerprint of how a binder's page is coloured on this phone: the
+     * binder's colour, its Poké Ball page pattern and the App colour. Saved with
+     * each picture, so the shelf never lands on a picture with old colours
+     * (it then opens without the picture, which moves just the same).
+     */
+    fun styleOf(binderId: String, colorHex: String?): Int {
+        val pattern = com.hybrid87sg.bindertracker.ui.theme.PagePatternSetting.of(binderId)
+        val p = com.hybrid87sg.bindertracker.ui.theme.AppColors.palette
+        val app = (listOf(p.paper, p.surface, p.surface2, p.accent, p.border) + p.background).joinToString(",") { it.value.toString(16) }
+        return ((colorHex ?: "").lowercase() + "|" + com.hybrid87sg.bindertracker.ui.theme.PagePatternMath.encode(pattern) + "|" + app).hashCode()
+    }
+
+    // How many shine sweeps are playing on the page right now. The page's
+    // picture waits for them, so a sweep is never frozen into it.
+    var sweeping by mutableIntStateOf(0)
 
     /**
      * A short fingerprint of what's on a binder's first page (which card, grey
@@ -152,7 +169,7 @@ object PageLanding {
             if (isSpread(size.first, size.second) != wide || !close(size, screenWidthDp, screenHeightDp)) null else Triple(shot, size, k)
         }.minByOrNull { (_, size) -> kotlin.math.abs(size.first - screenWidthDp) + kotlin.math.abs(size.second - screenHeightDp) } ?: return null
         val (shot, size) = best
-        return Shot(shot.file, stretch(shot.rect, size, screenWidthDp, screenHeightDp), shot.spread, shot.version, shot.look)
+        return Shot(shot.file, stretch(shot.rect, size, screenWidthDp, screenHeightDp), shot.spread, shot.version, shot.look, shot.style)
     }
 
     /** The latest picture for this binder and screen size, or null if the page hasn't been seen yet. */
@@ -163,7 +180,7 @@ object PageLanding {
     }
 
     /** Saves a new picture ([rect]: left, top, right, bottom in the window, in pixels). Call off the main thread. */
-    fun saveShot(context: Context, key: String, picture: android.graphics.Bitmap, rect: List<Float>, spread: Boolean, look: Int? = null) {
+    fun saveShot(context: Context, key: String, picture: android.graphics.Bitmap, rect: List<Float>, spread: Boolean, look: Int? = null, style: Int? = null) {
         loadShots(context)
         val dir = java.io.File(context.filesDir, "page-shots").apply { mkdirs() }
         val name = key.hashCode().toUInt().toString(16)
@@ -173,10 +190,11 @@ object PageLanding {
         if (!ok || !temp.renameTo(file)) { temp.delete(); return }
         val stamp = System.currentTimeMillis()
         val whole = rect.map { Math.round(it).toFloat() }
-        val numbers = listOf(if (spread) 1 else 0, stamp) + whole.map { it.toLong() } + listOfNotNull(look?.toLong())
+        // (The colour fingerprint is only saved after the card fingerprint, so the order stays clear.)
+        val numbers = listOf(if (spread) 1 else 0, stamp) + whole.map { it.toLong() } + listOfNotNull(look?.toLong(), style?.takeIf { look != null }?.toLong())
         shotPrefs(context).edit().putString(key, numbers.joinToString(",")).apply()
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            shots[key] = Shot(file, whole, spread, stamp, look)
+            shots[key] = Shot(file, whole, spread, stamp, look, style?.takeIf { look != null })
             version++
         }
     }
@@ -187,10 +205,10 @@ object PageLanding {
         val dir = java.io.File(context.filesDir, "page-shots")
         shotPrefs(context).all.forEach { (k, v) ->
             val nums = (v as? String)?.split(",")?.mapNotNull { it.toLongOrNull() } ?: return@forEach
-            // (Older pictures have no fingerprint: 6 numbers instead of 7.)
-            if (nums.size != 6 && nums.size != 7) return@forEach
+            // (Older pictures have no fingerprints: 6 or 7 numbers instead of 8.)
+            if (nums.size !in 6..8) return@forEach
             val file = java.io.File(dir, "${k.hashCode().toUInt().toString(16)}.png")
-            shots[k] = Shot(file, nums.subList(2, 6).map { it.toFloat() }, nums[0] == 1L, nums[1], nums.getOrNull(6)?.toInt())
+            shots[k] = Shot(file, nums.subList(2, 6).map { it.toFloat() }, nums[0] == 1L, nums[1], nums.getOrNull(6)?.toInt(), nums.getOrNull(7)?.toInt())
         }
     }
 

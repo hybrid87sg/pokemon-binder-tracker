@@ -623,12 +623,13 @@ private fun ResetAnimationsSection() {
     SettingsGroup(label = "Fix problems") {
         SettingsRow(
             title = "Reset animations",
-            subtitle = if (done) "Done. Openings will line up again as you open each binder."
+            subtitle = if (done) "Done."
             else "If a binder opening or a card looks stuck or wrong. Your cards and settings stay.",
             icon = if (done) R.drawable.ic_check else R.drawable.ic_restore,
             onClick = {
                 com.hybrid87sg.bindertracker.ui.three.PageLanding.reset(context)
                 com.hybrid87sg.bindertracker.ui.components.CardFlight.reset()
+                com.hybrid87sg.bindertracker.ui.components.BinderOpen.reset()
                 done = true
             },
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
