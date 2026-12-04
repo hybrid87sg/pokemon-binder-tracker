@@ -54,7 +54,6 @@ import com.hybrid87sg.bindertracker.ui.theme.DisplayFont
  *
  * - Show binders by: Spine side (up to 5 a row) or Cover side (2 columns,
  *   4 when the phone is unfolded).
- * - Real 3D binders on or off.
  *
  * Changes are saved straight away, on this phone only.
  */
@@ -89,19 +88,6 @@ fun EditShelfSheet(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ViewOption(ShelfView.Spine, "Spine side", "Up to 5 a row", look.view == ShelfView.Spine, { onChange(look.copy(view = ShelfView.Spine)) }, Modifier.weight(1f))
                 ViewOption(ShelfView.Cover, "Cover side", if (wide) "4 columns" else "2 columns", look.view == ShelfView.Cover, { onChange(look.copy(view = ShelfView.Cover)) }, Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(10.dp))
-            Group {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Real 3D binders", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AppColors.Ink)
-                        Text("Off: the flat drawn shelf", fontSize = 12.sp, color = AppColors.Muted)
-                    }
-                    com.hybrid87sg.bindertracker.ui.components.TickSwitch(
-                        checked = look.threeD,
-                        onCheckedChange = { onChange(look.copy(threeD = it)) },
-                    )
-                }
             }
             Text(
                 "Only changes your shelf on this phone. Friends you share binders with keep their own.",
