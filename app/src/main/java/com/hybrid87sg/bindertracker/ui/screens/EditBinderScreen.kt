@@ -467,7 +467,7 @@ private fun StraightCover(binder: Binder, picture: ImageBitmap?, placement: Cove
 
 /**
  * Adjust picture: drag the picture to move it on the cover, and pinch or use
- * the slider to zoom. The stitching, strap and crease are drawn on top so you
+ * the slider to zoom. The stitching and crease are drawn on top so you
  * can see what they'll cover. The picture always fills the cover.
  */
 @OptIn(ExperimentalMaterial3Api::class)

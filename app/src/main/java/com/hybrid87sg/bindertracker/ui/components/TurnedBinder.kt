@@ -125,9 +125,9 @@ fun Modifier.turnedBinder(turn: BinderTurn?, cover: CoverLook): Modifier {
 
 /**
  * Paints a binder cover filling [size]: the colour (or your picture), leather
- * grain, a padded sheen, stitching, a stamped name and an elastic strap.
- * [hingeOnLeft] is the side joined to the spine (the crease is there and the
- * strap is on the far edge). [shade] darkens it, for covers turned from the light.
+ * grain, a padded sheen, stitching, a stamped name.
+ * [hingeOnLeft] is the side joined to the spine (the crease is there). No
+ * elastic strap: Ril's binders zip shut. [shade] darkens it, for covers turned from the light.
  */
 fun DrawScope.drawCover(
     size: Size,
@@ -212,23 +212,6 @@ fun DrawScope.drawCover(
             size = Size(w - inset - hingeInset, h - inset * 2),
             cornerRadius = CornerRadius(5.dp.toPx()),
             style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
-        )
-
-        // The elastic strap near the far edge.
-        val strapW = 12.dp.toPx()
-        val strapLeft = left(w - 18.dp.toPx() - strapW, strapW)
-        val band = lerp(cover.color, Color.Black, 0.6f)
-        drawRect(
-            Brush.horizontalGradient(
-                0f to Color.Black.copy(alpha = 0.45f),
-                0.3f to band,
-                0.7f to band,
-                1f to Color.Black.copy(alpha = 0.45f),
-                startX = strapLeft,
-                endX = strapLeft + strapW,
-            ),
-            topLeft = Offset(strapLeft, 0f),
-            size = Size(strapW, h),
         )
 
         if (shade > 0f) drawRect(Color.Black.copy(alpha = shade.coerceIn(0f, 1f)), size = size)

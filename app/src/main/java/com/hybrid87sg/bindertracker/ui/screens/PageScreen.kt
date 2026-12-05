@@ -140,6 +140,7 @@ import kotlin.math.sin
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -2144,11 +2145,19 @@ private fun PocketTile(
             // The labels line up with the card's left edge (the card sits 3 in from the sleeve's edge).
             // Their lines are snug to the text (the default line is paragraph-sized and wasted height).
             Spacer(Modifier.height(LabelGap))
-            // A card or grey missing card: its name and number sit on a soft tint of the app colour,
-            // like a little name tag, so they're easy to read on any page pattern.
+            // A card or grey missing card: its name and number sit on a little name tag in a shade of
+            // the app colour that stands out from the page (light on a dark page, deep on a light one),
+            // with black or white words, whichever reads best on it.
             // Me > Appearance > Name tags: one tag for both lines, a tag per line, or none.
             val tagStyle = com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.style
-            val tagTint = AppColors.Accent.copy(alpha = com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.strength.alpha)
+            val tagMath = com.hybrid87sg.bindertracker.ui.theme.NameTagMath.colours(
+                page = (onPage?.page ?: AppColors.Paper).toArgb(),
+                accent = AppColors.Accent.toArgb(),
+                alpha = com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.strength.alpha,
+            )
+            val tagInk = Color(tagMath.ink)
+            val tagSoft = Color(tagMath.soft)
+            val tagTint = Color(tagMath.tag)
             val tagged = (pocket.cardId != null || ghost != null) && batch != BatchMark.Target && batch != BatchMark.Free &&
                 tagStyle != com.hybrid87sg.bindertracker.ui.theme.NameTagStyle.Off
             val perLine = tagged && tagStyle == com.hybrid87sg.bindertracker.ui.theme.NameTagStyle.Each
@@ -2167,6 +2176,8 @@ private fun PocketTile(
                 color = when {
                     batch == BatchMark.Target -> OnNeon
                     batch == BatchMark.Free -> onPage?.muted ?: AppColors.Muted
+                    tagged && ghost != null -> tagSoft
+                    tagged -> tagInk
                     ghost != null -> onPage?.muted ?: AppColors.Muted
                     pocket.cardId == null && !pocket.isEmpty -> AppColors.Black
                     else -> onPage?.ink ?: AppColors.Ink
@@ -2187,7 +2198,7 @@ private fun PocketTile(
                     "#$number",
                     fontSize = 12.sp,
                     lineHeight = NumberLine,
-                    color = onPage?.muted ?: AppColors.Muted,
+                    color = if (tagged) tagSoft else onPage?.muted ?: AppColors.Muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.graphicsLayer { alpha = 1f - 0.6f * filterDim }.then(lineTag).padding(horizontal = LabelInset),
