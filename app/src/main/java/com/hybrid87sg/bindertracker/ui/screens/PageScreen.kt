@@ -251,6 +251,8 @@ fun PageScreen(
     onBatchMove: (List<Pair<PocketRef, PocketRef>>) -> Unit = {},
     onBatchMoveToNewPage: (List<PocketRef>, (String) -> Unit) -> Unit = { _, _ -> },
     onRestorePockets: (List<com.hybrid87sg.bindertracker.data.Pocket>) -> Unit = {},
+    // A pocket to make glow as the page opens (page ID, position), e.g. "Show me where it is" on the Scan tab.
+    glowSpot: Pair<String, Int>? = null,
 ) {
     val turnState = rememberPageTurnState()
     var selected by remember { mutableStateOf<PocketWithCard?>(null) }
@@ -258,7 +260,7 @@ fun PageScreen(
     var showTips by remember { mutableStateOf(false) }
     // The binder's own search (magnifying glass by "?"), and the pocket it just showed you.
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var searchSpot by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var searchSpot by remember { mutableStateOf(glowSpot) }
     LaunchedEffect(searchSpot) {
         if (searchSpot != null) {
             delay(2600)
@@ -2142,6 +2144,13 @@ private fun PocketTile(
             // The labels line up with the card's left edge (the card sits 3 in from the sleeve's edge).
             // Their lines are snug to the text (the default line is paragraph-sized and wasted height).
             Spacer(Modifier.height(LabelGap))
+            // A card or grey missing card: its name and number sit on a soft tint of the app colour,
+            // like a little name tag, so they're easy to read on any page pattern.
+            val tagged = (pocket.cardId != null || ghost != null) && batch != BatchMark.Target && batch != BatchMark.Free
+            Column(
+                if (tagged) Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AppColors.Accent.copy(alpha = LabelTint)).padding(start = 3.dp, end = 3.dp, bottom = TagPad)
+                else Modifier.padding(bottom = TagPad),
+            ) {
             Text(
                 label,
                 fontSize = 13.sp,
@@ -2177,6 +2186,7 @@ private fun PocketTile(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.graphicsLayer { alpha = 1f - 0.6f * filterDim }.padding(horizontal = LabelInset),
                 )
+            }
             }
         }
     }
@@ -2277,6 +2287,9 @@ private val NameLine = 17.sp
 private val NumberGap = 1.dp
 private val NumberLine = 15.sp
 private val LabelInset = 3.dp
+// The name tag's tint (app colour at this strength) and the room under the number inside it.
+private const val LabelTint = 0.18f
+private val TagPad = 2.dp
 // Space between the binder and the "7 of 9 filled" line.
 private val BelowPage = 8.dp
 
@@ -2365,7 +2378,7 @@ private fun pocketTextHeight(): Dp {
         }
         LabelGap +
             lineHeight(TextStyle(fontSize = 13.sp, lineHeight = NameLine, fontWeight = FontWeight.SemiBold)) + 4.dp +
-            NumberGap + lineHeight(TextStyle(fontSize = 12.sp, lineHeight = NumberLine))
+            NumberGap + lineHeight(TextStyle(fontSize = 12.sp, lineHeight = NumberLine)) + TagPad
     }
 }
 

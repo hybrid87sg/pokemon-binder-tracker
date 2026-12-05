@@ -70,6 +70,7 @@ import com.hybrid87sg.bindertracker.ui.theme.AppColors
 enum class MainTab(val route: String, val label: String, val icon: Int) {
     Binders("shelf", "Binders", R.drawable.ic_tab_binders),
     Search("search", "Search", R.drawable.ic_search),
+    Scan("scan", "Scan", R.drawable.ic_tab_scan),
     Missing("missing", "Missing", R.drawable.ic_tab_missing),
     Me("account", "Me", R.drawable.ic_person),
     ;
