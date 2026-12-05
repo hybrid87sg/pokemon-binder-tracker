@@ -602,7 +602,8 @@ private fun App(
                     },
                     missingStatus = { card -> checklist?.let { d -> missingStatus(d, entries, card) } },
                     onPutIn = { card, spot -> vm.setPocketCard(spot.pageId, spot.position, card.id) },
-                    onScanInto = { spot -> nav.navigate("scancard/${spot.pageId}/${spot.position}") },
+                    // A missing card only goes in by scanning (search is offered after 5 failed tries).
+                    onScanInto = { card, spot -> nav.navigate("scancard/${spot.pageId}/${spot.position}?want=${Uri.encode(card.name)}") },
                     loadPokedex = vm::pokedex,
                     loadOwnedNames = vm::ownedCardNames,
                     myPicture = remember {
@@ -734,6 +735,7 @@ private fun App(
                             nav.popBackStack()
                         },
                         onScanCard = { position -> nav.navigate("scancard/$pageId/$position") },
+                        onScanMissing = { position, name -> nav.navigate("scancard/$pageId/$position?want=${Uri.encode(name)}") },
                         suggestions = suggestions,
                         onPickSuggestion = { position, cardId -> vm.setPocketCard(pageId, position, cardId) },
                         openPosition = openPocket?.takeIf { it.first == pageId }?.second,
@@ -787,9 +789,14 @@ private fun App(
             }
         }
         // Scan one card for one pocket, live (no photo needed); then back to the page.
-        composable("scancard/{pageId}/{position}") { entry ->
+        // ?want= : scanning a missing card in (its name), so it counts failed tries instead of jumping to search.
+        composable(
+            "scancard/{pageId}/{position}?want={want}",
+            arguments = listOf(navArgument("want") { type = NavType.StringType; defaultValue = "" }),
+        ) { entry ->
             val pageId = entry.arguments?.getString("pageId").orEmpty()
             val position = entry.arguments?.getString("position")?.toIntOrNull() ?: 0
+            val wanted = entry.arguments?.getString("want").orEmpty().ifBlank { null }
             val pockets by remember(pageId) { vm.pockets(pageId) }.collectAsStateWithLifecycle(initialValue = emptyList())
             val autoNext by vm.autoNextPocket.collectAsStateWithLifecycle()
             LiveScanRoute(
@@ -799,6 +806,7 @@ private fun App(
                 onAutoNextChange = vm::setAutoNextPocket,
                 picturesListReady = vm.picturesListReady,
                 onBack = { nav.popBackStack() },
+                wantedName = wanted,
                 actions = LiveScanActions(
                     check = vm::liveCheck,
                     artwork = vm::liveArtwork,
@@ -806,12 +814,12 @@ private fun App(
                     unsure = { pos, name, picture, guesses ->
                         vm.liveUnsure(pageId, pos, picture, guesses)
                         nav.navigate("pick/$pageId/$pos?q=${Uri.encode(name)}") {
-                            popUpTo("scancard/{pageId}/{position}") { inclusive = true }
+                            popUpTo("scancard/{pageId}/{position}?want={want}") { inclusive = true }
                         }
                     },
                     chooseFromList = { pos ->
                         nav.navigate("pick/$pageId/$pos") {
-                            popUpTo("scancard/{pageId}/{position}") { inclusive = true }
+                            popUpTo("scancard/{pageId}/{position}?want={want}") { inclusive = true }
                         }
                     },
                     photo = { pos, file, guide ->

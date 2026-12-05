@@ -56,6 +56,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -92,9 +93,12 @@ private val CamLight = Color(0xFFF6F4EF)
 private val CamMuted = Color(0xFFB8B4A8)
 private val LockGreen = Color(0xFF8CF0C8)
 private val WaitGold = Color(0xFFFFD36E)
+private val FailRed = Color(0xFFFFB4AB)
 
 // How long a card can be in view, without a sure match, before search opens.
 private const val SEARCH_AFTER_MS = 4_000L
+// Scanning a missing card: how many failed tries before we suggest searching for it.
+const val MISSING_SCAN_TRIES = 5
 // How often the camera picture is read (at most).
 private const val LOOK_EVERY_MS = 200L
 
@@ -172,6 +176,9 @@ fun LiveScanRoute(
     picturesListReady: Boolean,
     actions: LiveScanActions,
     onBack: () -> Unit,
+    // Scanning a missing card in: its name. Then the camera doesn't jump to search when it
+    // isn't sure; it counts a failed try instead, and after 5 suggests searching for this card.
+    wantedName: String? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -249,6 +256,10 @@ fun LiveScanRoute(
     var locked by remember { mutableStateOf(false) }
     var added by remember { mutableStateOf<String?>(null) }
     var capturing by remember { mutableStateOf(false) }
+    // Missing card: failed tries so far, and whether we've stopped to suggest searching.
+    var fails by remember { mutableIntStateOf(0) }
+    var giveUp by remember { mutableStateOf(false) }
+    var lastPicture by remember { mutableStateOf<Bitmap?>(null) }
     val currentPockets by rememberUpdatedState(pockets)
     val currentAutoNext by rememberUpdatedState(autoNext)
 
@@ -264,6 +275,20 @@ fun LiveScanRoute(
         fun reset() {
             firstSeen = 0L; lastSureId = null; lastUnsureName = null; artworkTried = false
             ladder = Ladder(); locked = false
+        }
+
+        // Missing card: this try didn't work. Count it, and after 5 stop and suggest searching.
+        fun failedTry(picture: Bitmap) {
+            fails += 1
+            lastPicture = picture
+            reset()
+            if (fails >= MISSING_SCAN_TRIES) {
+                giveUp = true
+                status = "Couldn't match this card"
+            } else {
+                status = "Couldn't match it. Try again ($fails of $MISSING_SCAN_TRIES)" +
+                    if (fails == 1) ". Move closer, or tilt it away from the light." else ". Take it out of a shiny sleeve if you can."
+            }
         }
 
         // Puts the card in the pocket. Returns true when the screen is finished.
@@ -291,6 +316,8 @@ fun LiveScanRoute(
         for (picture in frames) {
             val read = runCatching { PageReader.readCard(textReader, picture) }.getOrNull()
             if (read == null) { busy.set(false); continue }
+            // Waiting for "Search for it" or "Keep scanning".
+            if (giveUp) { busy.set(false); continue }
             val check = runCatching { actions.check(read) }.getOrDefault(LiveCheck.NoCard)
             val now = SystemClock.elapsedRealtime()
 
@@ -337,11 +364,14 @@ fun LiveScanRoute(
                             }
                         }
                         artworkTried && check.name != null && now - firstSeen >= SEARCH_AFTER_MS -> {
-                            actions.unsure(position, check.name, picture, check.shortlist)
-                            break
+                            if (wantedName != null) failedTry(picture) else {
+                                actions.unsure(position, check.name, picture, check.shortlist)
+                                break
+                            }
                         }
                         check.name == null && now - firstSeen >= SEARCH_AFTER_MS ->
-                            status = "Can't read this card. Move closer, or tilt it away from the light."
+                            if (wantedName != null) failedTry(picture)
+                            else status = "Can't read this card. Move closer, or tilt it away from the light."
                         else -> status = "Reading…"
                     }
                 }
@@ -390,6 +420,15 @@ fun LiveScanRoute(
         onBack = onBack,
         onChooseFromList = { actions.chooseFromList(position) },
         onTakePhoto = ::takePhoto,
+        tries = if (wantedName != null) fails else null,
+        giveUp = giveUp,
+        wantedName = wantedName,
+        onSearchWanted = { wantedName?.let { actions.unsure(position, it, lastPicture, emptyList()) } },
+        onKeepScanning = {
+            fails = 0
+            giveUp = false
+            status = "Hold the card inside the frame"
+        },
         onPreviewPositioned = { previewBounds = it },
         onGuidePositioned = { guideBounds = it },
         cameraPreview = { modifier ->
@@ -483,6 +522,13 @@ fun LiveScanScreen(
     onPreviewPositioned: (Rect) -> Unit,
     onGuidePositioned: (Rect) -> Unit,
     cameraPreview: @Composable (Modifier) -> Unit,
+    // Scanning a missing card: failed tries so far (null = an ordinary scan).
+    tries: Int? = null,
+    // After 5 failed tries: suggest searching for [wantedName] instead.
+    giveUp: Boolean = false,
+    wantedName: String? = null,
+    onSearchWanted: () -> Unit = {},
+    onKeepScanning: () -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize().background(CamDark)) {
         cameraPreview(Modifier.fillMaxSize().onGloballyPositioned { onPreviewPositioned(it.boundsInRoot()) })
@@ -494,7 +540,7 @@ fun LiveScanScreen(
             ) {
                 BackButton("Back", onBack, color = CamLight)
                 Spacer(Modifier.weight(1f))
-                Text("Scan pocket ${position + 1}", style = MaterialTheme.typography.titleMedium, color = CamLight)
+                Text(wantedName?.let { "Scan $it · pocket ${position + 1}" } ?: "Scan pocket ${position + 1}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, color = CamLight)
             }
 
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 48.dp, vertical = 20.dp), contentAlignment = Alignment.Center) {
@@ -530,6 +576,18 @@ fun LiveScanScreen(
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
+            // Missing card: one dot per try, red once it has failed.
+            if (tries != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = "$tries of $MISSING_SCAN_TRIES tries failed" },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    repeat(MISSING_SCAN_TRIES) { i ->
+                        Box(Modifier.size(10.dp).background(if (i < tries) FailRed else Color.White.copy(alpha = 0.3f), CircleShape))
+                    }
+                }
+            }
 
             // The checks, and the other ways to fill the pocket.
             Column(
@@ -539,6 +597,20 @@ fun LiveScanScreen(
                     .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
+              if (giveUp && wantedName != null) {
+                // 5 failed scans: search for the card instead (or keep trying).
+                Text("Still can't match it?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                Text(
+                    "$MISSING_SCAN_TRIES scans didn't work. Lighting, sleeves and glare can get in the way. You can search for the card and put it in yourself.",
+                    style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted,
+                )
+                Spacer(Modifier.size(4.dp))
+                com.hybrid87sg.bindertracker.ui.components.PrimaryButton(
+                    text = "Search for $wantedName", onClick = onSearchWanted,
+                    icon = com.hybrid87sg.bindertracker.R.drawable.ic_search,
+                )
+                com.hybrid87sg.bindertracker.ui.components.TonalButton("Keep scanning", onClick = onKeepScanning)
+              } else {
                 LadderRow(1, "Card number & set", ladder.number)
                 LadderRow(2, "Name", ladder.name)
                 LadderRow(3, "Moves", ladder.moves)
@@ -548,11 +620,15 @@ fun LiveScanScreen(
                     com.hybrid87sg.bindertracker.ui.components.TickSwitch(checked = autoNext, onCheckedChange = onAutoNextChange)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = onChooseFromList) { Text("Choose from list", color = AppColors.AccentText, fontWeight = FontWeight.SemiBold) }
+                    // A missing card goes in by scanning, so we know you have it: no list until 5 tries fail.
+                    if (tries == null) {
+                        TextButton(onClick = onChooseFromList) { Text("Choose from list", color = AppColors.AccentText, fontWeight = FontWeight.SemiBold) }
+                    } else Spacer(Modifier.size(1.dp))
                     TextButton(onClick = onTakePhoto, enabled = !capturing) {
                         Text(if (capturing) "Taking photo…" else "Take a photo instead", color = AppColors.AccentText, fontWeight = FontWeight.SemiBold)
                     }
                 }
+              }
             }
         }
     }

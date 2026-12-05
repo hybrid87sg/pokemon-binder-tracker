@@ -195,6 +195,8 @@ fun PageScreen(
     onDeletePage: () -> Unit,
     // Photograph just this pocket's card and fill the pocket with it.
     onScanCard: (position: Int) -> Unit = {},
+    // Scan the grey missing card shown in a pocket (it can only go in by scanning).
+    onScanMissing: (position: Int, name: String) -> Unit = { position, _ -> onScanCard(position) },
     // Best guesses for pockets the app wasn't sure about, by pocket position.
     suggestions: Map<Int, List<Card>> = emptyMap(),
     // Tapping a guess puts that card in the pocket.
@@ -254,6 +256,15 @@ fun PageScreen(
     var selected by remember { mutableStateOf<PocketWithCard?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showTips by remember { mutableStateOf(false) }
+    // The binder's own search (magnifying glass by "?"), and the pocket it just showed you.
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchSpot by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    LaunchedEffect(searchSpot) {
+        if (searchSpot != null) {
+            delay(2600)
+            searchSpot = null
+        }
+    }
     var editing by remember { mutableStateOf(false) }
     // The "Go to page" panel, opened by tapping the page number.
     // Batch edit: what's ticked, the slots picked to move into, and the undo history.
@@ -464,8 +475,11 @@ fun PageScreen(
     val filterHits: Map<Pair<String, Int>, Boolean> =
         if (filter.active) filterItems.associate { (it.pageId to it.position) to filterMatches(filter, it) } else emptyMap()
     // Null = no filter (or Edit is on); otherwise whether this pocket's card matches.
-    fun filterMark(page: String, position: Int): Boolean? =
-        if (!filter.active || editing) null else filterHits[page to position] == true
+    fun filterMark(page: String, position: Int): Boolean? {
+        // Just picked in the binder's search: that pocket glows for a moment, the rest look normal.
+        searchSpot?.let { return if (it == (page to position)) true else null }
+        return if (!filter.active || editing) null else filterHits[page to position] == true
+    }
     // Cards packed onto their own pages: the filter's matches (Together), and/or every card in the
     // chosen sort order. Either way nothing in the binder moves.
     val showResults = (filter.active && filterTogether || sort.active) && !editing
@@ -913,6 +927,7 @@ fun PageScreen(
                 Box(Modifier.weight(1f)) { BackButton(binderName, onBack, maxLines = 1) }
                 // (Filter lives at the bottom right now, next to the page's right arrow.)
                 // The tips used to sit under the page as fine print (and made the page scroll).
+                SearchBinderButton { searchOpen = true }
                 TipsButton { showTips = true }
                 // Batch edit (and deleting the page) lives behind Edit, with Done to leave.
                 if (canEdit) {
@@ -1347,11 +1362,13 @@ fun PageScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                 }
-                // The grey missing card shown here: one tap if that's the card you're putting in.
-                if (pocket.cardId == null) ghostAt(pageId, pocket.position)?.let { ghost ->
-                    SheetButton("Put #${ghost.number} ${ghost.name} here") { selected = null; onPickSuggestion(pocket.position, ghost.id) }
+                // The grey missing card shown here goes in by scanning, so we know you have it.
+                val ghost = if (pocket.cardId == null) ghostAt(pageId, pocket.position) else null
+                if (ghost != null) {
+                    SheetButton("Scan #${ghost.number} ${ghost.name} in") { selected = null; onScanMissing(pocket.position, ghost.name) }
+                } else {
+                    SheetButton("Scan this card") { selected = null; onScanCard(pocket.position) }
                 }
-                SheetButton("Scan this card") { selected = null; onScanCard(pocket.position) }
                 SheetButton(if (pocket.cardId == null) "Choose card from list" else "Change card") { selected = null; onChooseCard(pocket.position) }
                 if (pocket.cardId != null) SheetButton("View card and price") { selected = null; onViewCard(pageId, pocket.position) }
                 if (pocket.cardId != null) SheetButton("Move to another page") { moving = true }
@@ -1381,6 +1398,23 @@ fun PageScreen(
                 )
             }
         }
+    }
+
+    if (searchOpen) {
+        BinderSearchSheet(
+            binderName = binderName,
+            items = filterItems,
+            pageNumberOf = { id -> pageIds.indexOf(id) + 1 },
+            hasMissing = filterItems.any { !it.owned },
+            onDismiss = { searchOpen = false },
+            onPick = { item ->
+                searchOpen = false
+                // Leave the gathered / sorted results pages, so the card shows in its real pocket.
+                if (sort.active) changeSort(SortLogic.Sort()) else filterTogether = false
+                goTo(item.pageId)
+                searchSpot = item.pageId to item.position
+            },
+        )
     }
 
     if (showTips) {
@@ -2282,6 +2316,22 @@ private val FilterChoiceSaver = androidx.compose.runtime.saveable.listSaver<Filt
     save = { it.save() },
     restore = { FilterLogic.Choice.restore(it) },
 )
+
+/** The round magnifying glass by "?": search this binder only. */
+@Composable
+private fun SearchBinderButton(onClick: () -> Unit) {
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(44.dp)
+                .shadow(3.dp, CircleShape, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
+                .clip(CircleShape).background(AppColors.Group)
+                .clickable(onClickLabel = "Search this binder", onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            com.hybrid87sg.bindertracker.ui.components.SmallIcon(com.hybrid87sg.bindertracker.R.drawable.ic_search, AppColors.Ink, size = 20.dp)
+        }
+    }
+}
 
 @Composable
 private fun TipsButton(onClick: () -> Unit) {
