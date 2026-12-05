@@ -87,6 +87,7 @@ import com.hybrid87sg.bindertracker.ui.screens.IndexStatus
 import com.hybrid87sg.bindertracker.ui.screens.PageScreen
 import com.hybrid87sg.bindertracker.ui.screens.LiveScanActions
 import com.hybrid87sg.bindertracker.ui.screens.LiveScanRoute
+import com.hybrid87sg.bindertracker.ui.screens.ScanTabRoute
 import com.hybrid87sg.bindertracker.ui.screens.SearchRoute
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -156,6 +157,7 @@ class MainActivity : ComponentActivity() {
         // Light or dark: read the saved choice and pick the colours before
         // anything is drawn, so the first frame already has the right ones.
         ThemeSetting.load(this)
+        com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.load(this)
         AppColourSetting.load(this)
         com.hybrid87sg.bindertracker.ui.theme.PagePatternSetting.load(this)
         val startDark = ThemeSetting.isDark(ThemeSetting.mode, ThemeSetting.phoneIsDark(this))
@@ -552,6 +554,51 @@ private fun App(
                 )
             }
         }
+        // The Scan tab: scan any card, choose a binder, and it goes in that binder's right pocket.
+        composable("scan") {
+            // Keeps the binder list up to date for the binder choice.
+            vm.binders.collectAsStateWithLifecycle()
+            val quick by vm.quickFile.collectAsStateWithLifecycle()
+            val picked by vm.scanTabPicked.collectAsStateWithLifecycle()
+            ScanTabRoute(
+                picturesListReady = vm.picturesListReady,
+                check = vm::liveCheck,
+                artwork = vm::liveArtwork,
+                options = vm::scanOptions,
+                filed = vm.scanFiled,
+                quick = quick,
+                onQuickChange = vm::setQuickFile,
+                picked = picked,
+                onPickedTaken = { vm.pickForScanTab(null) },
+                onFile = vm::scanFile,
+                onUndo = vm::scanUndo,
+                onShowWhere = { pageId, position ->
+                    vm.glowPocket(pageId, position)
+                    nav.navigate("page/$pageId")
+                },
+                onChooseFromList = { name -> nav.navigate("scanfind?q=${Uri.encode(name.orEmpty())}") },
+            )
+        }
+        // Search, but tapping a card sends it back to the Scan tab to choose its binder.
+        composable(
+            "scanfind?q={q}",
+            arguments = listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" }),
+        ) { entry ->
+            SearchRoute(
+                title = "Which card is it?",
+                backLabel = "Scan",
+                status = indexStatus(vm),
+                search = vm::searchCards,
+                loadExpansions = vm::expansionList,
+                onBack = { nav.popBackStack() },
+                initialQuery = entry.arguments?.getString("q").orEmpty(),
+                onCardClick = { card ->
+                    vm.pickForScanTab(card)
+                    nav.popBackStack()
+                },
+                onRefreshIndex = { vm.refreshCardIndex(force = true) },
+            )
+        }
         composable("search") {
             // The results showing, so the card screen can swipe through them.
             var shown by remember { mutableStateOf<List<Card>>(emptyList()) }
@@ -655,7 +702,9 @@ private fun App(
             // Back from a page goes straight to the shelf (the page list is the Glossary pop-up now).
             val closeScope = rememberCoroutineScope()
             val backToShelf: () -> Unit = {
-                val pop = { if (!nav.popBackStack("shelf", inclusive = false)) nav.popBackStack() }
+                // Opened from the Scan tab ("Show me where it is"): back goes to the Scan tab.
+                val fromScan = nav.previousBackStackEntry?.destination?.route == "scan"
+                val pop = { if (fromScan || !nav.popBackStack("shelf", inclusive = false)) nav.popBackStack() }
                 // Opened from the shelf: the binder closes and flies back onto it (see BinderOpen).
                 if (com.hybrid87sg.bindertracker.ui.components.BinderOpen.canClose(page?.binderId, wide) &&
                     nav.previousBackStackEntry?.destination?.route == "shelf"
@@ -670,6 +719,8 @@ private fun App(
                 }
             }
             BackHandler { backToShelf() }
+            // "Show me where it is" on the Scan tab: that pocket glows as the page opens.
+            val pocketGlow = remember { vm.takePocketGlow(entry.arguments?.getString("pageId").orEmpty()) }
             var showGlossary by rememberSaveable { mutableStateOf(false) }
             page?.let { p ->
                 val binder by remember(p.binderId) { vm.binder(p.binderId) }.collectAsStateWithLifecycle(initialValue = null)
@@ -760,6 +811,7 @@ private fun App(
                         ghosts = ghosts,
                         onOpenGlossary = { showGlossary = true },
                         landingBinderId = b.id,
+                        glowSpot = pocketGlow,
                         // Main set / Master set: this phone's own choice (anyone can flip it).
                         masterSet = b.countSecretRares,
                         onMasterSet = { on -> vm.setMasterSet(b.id, on) },

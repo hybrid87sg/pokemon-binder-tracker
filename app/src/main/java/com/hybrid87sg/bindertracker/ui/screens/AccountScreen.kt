@@ -169,6 +169,7 @@ fun AccountScreen(
             // Your own app colours and background glitter (opens the colour sheet).
             AppColourRow()
             onOpenCardBack?.let { open -> CardBackRow(open) }
+            NameTagsRow()
         }
     }
     // Your binders: tap one to change its name, colour, size, cover and page pattern.
@@ -591,6 +592,38 @@ private fun ThemePicker(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
         selected = modes.indexOf(selected),
         onSelect = { onSelect(modes[it]) },
     )
+}
+
+/**
+ * "Name tags": the tint behind each card's name and number on binder pages.
+ * One tag for both lines, a tag per line, or off; and how strong the tint is.
+ */
+@Composable
+private fun NameTagsRow() {
+    val context = LocalContext.current
+    val style = com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.style
+    val strength = com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.strength
+    Column(Modifier.fillMaxWidth().background(AppColors.Group).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Name tags", style = MaterialTheme.typography.titleMedium, color = AppColors.Ink, modifier = Modifier.padding(horizontal = 6.dp))
+        Text(
+            "A tint of your app colour behind each card's name and number on binder pages.",
+            style = MaterialTheme.typography.bodySmall, color = AppColors.Muted, modifier = Modifier.padding(horizontal = 6.dp),
+        )
+        val styles = com.hybrid87sg.bindertracker.ui.theme.NameTagStyle.entries
+        com.hybrid87sg.bindertracker.ui.components.ButtonGroup(
+            options = styles.map { it.label },
+            selected = styles.indexOf(style),
+            onSelect = { com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.setStyle(context, styles[it]) },
+        )
+        if (style != com.hybrid87sg.bindertracker.ui.theme.NameTagStyle.Off) {
+            val strengths = com.hybrid87sg.bindertracker.ui.theme.NameTagStrength.entries
+            com.hybrid87sg.bindertracker.ui.components.ButtonGroup(
+                options = strengths.map { it.label },
+                selected = strengths.indexOf(strength),
+                onSelect = { com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.setStrength(context, strengths[it]) },
+            )
+        }
+    }
 }
 
 /** "Card back": which back face-down cards show. Opens the Card back screen. */

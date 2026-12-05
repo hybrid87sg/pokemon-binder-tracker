@@ -96,7 +96,7 @@ private val WaitGold = Color(0xFFFFD36E)
 private val FailRed = Color(0xFFFFB4AB)
 
 // How long a card can be in view, without a sure match, before search opens.
-private const val SEARCH_AFTER_MS = 4_000L
+internal const val SEARCH_AFTER_MS = 4_000L
 // Scanning a missing card: how many failed tries before we suggest searching for it.
 const val MISSING_SCAN_TRIES = 5
 // How often the camera picture is read (at most).
@@ -181,74 +181,13 @@ fun LiveScanRoute(
     wantedName: String? = null,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val controller = remember {
-        LifecycleCameraController(context).apply {
-            setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS)
-            imageCaptureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
-            // Preview and live pictures in the same shape, so the frame lines up with both.
-            setPreviewResolutionSelector(
-                ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY).build(),
-            )
-            setImageAnalysisResolutionSelector(
-                ResolutionSelector.Builder()
-                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
-                    // Sharp enough to read the small card number.
-                    .setResolutionStrategy(ResolutionStrategy(Size(1920, 1440), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
-                    .build(),
-            )
-            setImageAnalysisBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            setImageAnalysisOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-        }
-    }
-    DisposableEffect(lifecycleOwner) {
-        controller.bindToLifecycle(lifecycleOwner)
-        onDispose { controller.unbind() }
-    }
-
-    val textReader = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
-    val frames = remember { Channel<Bitmap>(Channel.CONFLATED) }
-    val busy = remember { AtomicBoolean(false) }
-    val crop = remember { AtomicReference<CropBox?>(null) }
-    var previewBounds by remember { mutableStateOf<Rect?>(null) }
-    var guideBounds by remember { mutableStateOf<Rect?>(null) }
-    LaunchedEffect(previewBounds, guideBounds) {
-        val p = previewBounds
-        val g = guideBounds
-        crop.set(if (p == null || g == null) null else CropBox(p.width, p.height, g.left - p.left, g.top - p.top, g.right - p.left, g.bottom - p.top))
-    }
-
-    DisposableEffect(Unit) {
-        val executor = Executors.newSingleThreadExecutor()
-        var last = 0L
-        controller.setImageAnalysisAnalyzer(executor) { proxy ->
-            try {
-                val now = SystemClock.elapsedRealtime()
-                val box = crop.get()
-                if (box != null && !busy.get() && now - last >= LOOK_EVERY_MS) {
-                    last = now
-                    val full = proxy.toBitmap()
-                    val turn = proxy.imageInfo.rotationDegrees
-                    val upright = if (turn == 0) full else {
-                        Bitmap.createBitmap(full, 0, 0, full.width, full.height, Matrix().apply { postRotate(turn.toFloat()) }, true)
-                    }
-                    box.cut(upright)?.let { picture ->
-                        busy.set(true)
-                        frames.trySend(picture)
-                    }
-                }
-            } catch (_: Throwable) {
-                busy.set(false)
-            } finally {
-                proxy.close()
-            }
-        }
-        onDispose {
-            controller.clearImageAnalysisAnalyzer()
-            executor.shutdown()
-            textReader.close()
-        }
-    }
+    val camera = rememberCardCamera()
+    val controller = camera.controller
+    val textReader = camera.textReader
+    val frames = camera.frames
+    val busy = camera.busy
+    var previewBounds by camera::previewBounds
+    var guideBounds by camera::guideBounds
 
     var position by remember { mutableIntStateOf(startPosition) }
     var ladder by remember { mutableStateOf(Ladder()) }
@@ -443,6 +382,93 @@ fun LiveScanRoute(
             )
         },
     )
+}
+
+/** The live camera: its controller, the text reader, and the cut-out pictures of the frame it sends a few times a second. */
+internal class CardCamera(
+    val controller: LifecycleCameraController,
+    val textReader: com.google.mlkit.vision.text.TextRecognizer,
+    val frames: Channel<Bitmap>,
+    // True while a picture is being read; no new pictures are sent until it's set back to false.
+    val busy: AtomicBoolean,
+) {
+    // Where the preview and the frame are on screen, to cut the frame out of each picture.
+    var previewBounds by mutableStateOf<Rect?>(null)
+    var guideBounds by mutableStateOf<Rect?>(null)
+}
+
+/** Starts the camera for live card reading (used by pocket scanning and the Scan tab). */
+@Composable
+internal fun rememberCardCamera(): CardCamera {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val controller = remember {
+        LifecycleCameraController(context).apply {
+            setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS)
+            imageCaptureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+            // Preview and live pictures in the same shape, so the frame lines up with both.
+            setPreviewResolutionSelector(
+                ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY).build(),
+            )
+            setImageAnalysisResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    // Sharp enough to read the small card number.
+                    .setResolutionStrategy(ResolutionStrategy(Size(1920, 1440), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+                    .build(),
+            )
+            setImageAnalysisBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            setImageAnalysisOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+        }
+    }
+    DisposableEffect(lifecycleOwner) {
+        controller.bindToLifecycle(lifecycleOwner)
+        onDispose { controller.unbind() }
+    }
+
+    val textReader = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    val frames = remember { Channel<Bitmap>(Channel.CONFLATED) }
+    val busy = remember { AtomicBoolean(false) }
+    val crop = remember { AtomicReference<CropBox?>(null) }
+    val camera = remember { CardCamera(controller, textReader, frames, busy) }
+    LaunchedEffect(camera.previewBounds, camera.guideBounds) {
+        val p = camera.previewBounds
+        val g = camera.guideBounds
+        crop.set(if (p == null || g == null) null else CropBox(p.width, p.height, g.left - p.left, g.top - p.top, g.right - p.left, g.bottom - p.top))
+    }
+
+    DisposableEffect(Unit) {
+        val executor = Executors.newSingleThreadExecutor()
+        var last = 0L
+        controller.setImageAnalysisAnalyzer(executor) { proxy ->
+            try {
+                val now = SystemClock.elapsedRealtime()
+                val box = crop.get()
+                if (box != null && !busy.get() && now - last >= LOOK_EVERY_MS) {
+                    last = now
+                    val full = proxy.toBitmap()
+                    val turn = proxy.imageInfo.rotationDegrees
+                    val upright = if (turn == 0) full else {
+                        Bitmap.createBitmap(full, 0, 0, full.width, full.height, Matrix().apply { postRotate(turn.toFloat()) }, true)
+                    }
+                    box.cut(upright)?.let { picture ->
+                        busy.set(true)
+                        frames.trySend(picture)
+                    }
+                }
+            } catch (_: Throwable) {
+                busy.set(false)
+            } finally {
+                proxy.close()
+            }
+        }
+        onDispose {
+            controller.clearImageAnalysisAnalyzer()
+            executor.shutdown()
+            textReader.close()
+        }
+    }
+    return camera
 }
 
 /**

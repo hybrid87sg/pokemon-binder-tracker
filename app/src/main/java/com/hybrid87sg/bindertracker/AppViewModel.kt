@@ -24,6 +24,7 @@ import com.hybrid87sg.bindertracker.prices.ExchangeRates
 import com.hybrid87sg.bindertracker.prices.SgdRates
 import com.hybrid87sg.bindertracker.data.CardSearch
 import com.hybrid87sg.bindertracker.data.OwnedFirst
+import com.hybrid87sg.bindertracker.data.ScanFiling
 import com.hybrid87sg.bindertracker.data.Checklist
 import com.hybrid87sg.bindertracker.data.ChecklistData
 import com.hybrid87sg.bindertracker.data.ChecklistProgress
@@ -859,6 +860,73 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setAutoNextPocket(on: Boolean) {
         _autoNextPocket.value = on
         scanPrefs.edit().putBoolean("auto_next", on).apply()
+    }
+
+    // ---- The Scan tab (scan any card, choose a binder, it goes in the right pocket) ----
+
+    /** Quick mode: a card whose expansion a binder collects goes straight in, without asking. Off at first. */
+    private val _quickFile = MutableStateFlow(scanPrefs.getBoolean("quick_file", false))
+    val quickFile: StateFlow<Boolean> = _quickFile.asStateFlow()
+
+    fun setQuickFile(on: Boolean) {
+        _quickFile.value = on
+        scanPrefs.edit().putBoolean("quick_file", on).apply()
+    }
+
+    /** Cards put in binders from the Scan tab since the app opened (newest last), for its tray and Undo. */
+    val scanFiled = androidx.compose.runtime.mutableStateListOf<ScanFiling.Filed>()
+
+    /** A card picked from the list for the Scan tab (when the scan wasn't sure), waiting to be filed. */
+    private val _scanTabPicked = MutableStateFlow<Card?>(null)
+    val scanTabPicked: StateFlow<Card?> = _scanTabPicked.asStateFlow()
+
+    fun pickForScanTab(card: Card?) {
+        _scanTabPicked.value = card
+    }
+
+    /** A pocket to make glow when its page opens next ("Show me where it is"). Taken once. */
+    private var pocketGlow: Pair<String, Int>? = null
+
+    fun glowPocket(pageId: String, position: Int) {
+        pocketGlow = pageId to position
+    }
+
+    fun takePocketGlow(pageId: String): Pair<String, Int>? =
+        pocketGlow?.takeIf { it.first == pageId }.also { pocketGlow = null }
+
+    /** Which binders a scanned card can go in, the pocket in each, and where you already have it. */
+    suspend fun scanOptions(card: Card): ScanFiling.Options = withContext(Dispatchers.IO) {
+        val list = binders.value
+        val targets = mutableListOf<ScanFiling.Target>()
+        val places = mutableListOf<ScanFiling.Place>()
+        for (b in list) {
+            val pockets = pageDao.observeBinderPockets(b.id).first()
+            val setCards = if (card.setId in b.followedSetIds) checklistDao.cardsInSets(b.followedSetIds) else emptyList()
+            targets += ScanFiling.target(card, b, pockets, setCards)
+            places += ScanFiling.placesOf(card.id, b, pockets)
+        }
+        ScanFiling.Options(card, ScanFiling.order(targets), places)
+    }
+
+    /** Puts a scanned card in the chosen binder's pocket. Null if that binder can't take it. */
+    fun scanFile(target: ScanFiling.Target, card: Card, picture: Bitmap?): ScanFiling.Filed? {
+        val spot = target.spot ?: return null
+        if (!target.binder.canEdit) return null
+        livePlace(spot.pageId, spot.position, card, picture)
+        val filed = ScanFiling.Filed(card, target.binder, spot.pageId, spot.pageNumber, spot.position, target.wasEmpty)
+        scanFiled += filed
+        return filed
+    }
+
+    /** Undo on the Scan tab: takes the card back out of its pocket. */
+    fun scanUndo(filed: ScanFiling.Filed) {
+        scanFiled.remove(filed)
+        setScanPicture(filed.pageId, filed.position, null)
+        viewModelScope.launch {
+            // Only if the card is still there (it may have been moved since).
+            val now = pageDao.getPocket(filed.pageId, filed.position)
+            if (now?.cardId == filed.card.id) savePocket(Pocket(filed.pageId, filed.position, isEmpty = filed.wasEmpty))
+        }
     }
 
     /** True once the card pictures list (for the artwork step) is on the phone. */
