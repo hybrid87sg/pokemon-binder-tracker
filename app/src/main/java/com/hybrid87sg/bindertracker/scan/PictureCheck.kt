@@ -65,7 +65,7 @@ object PictureCheck {
      * Compares the text read from the picture ([lines]) with the card's own
      * [cardNumber] (e.g. "017" or "TG05") and [cardName].
      */
-    fun judge(lines: List<TextLine>, cardNumber: String, cardName: String): Result {
+    fun judge(lines: List<TextLine>, cardNumber: String, cardName: String, nameStrip: List<TextLine> = emptyList()): Result {
         val sorted = lines.sortedWith(compareBy({ it.top }, { it.left }))
 
         // Number: any printed number that matches wins; otherwise the one nearest the bottom.
@@ -85,15 +85,18 @@ object PictureCheck {
             "$n/${total.toString().padStart(n.count(Char::isDigit), '0')}"
         }
 
-        // Name: any line holding the card's name wins; otherwise the name at the top.
+        // Name: first the name read from just the top strip of the card (enlarged, so clearest);
+        // then any line holding the card's name; otherwise the name at the top.
+        val stripName = CardTextParser.nameFromStrip(nameStrip)
         val nameLine = sorted.firstOrNull { line -> CardTextParser.cleanName(line.text)?.let { sameName(it, cardName) } == true }
-        val topName = sorted.firstNotNullOfOrNull { CardTextParser.cleanName(it.text) }
+        val topName = stripName ?: sorted.firstNotNullOfOrNull { CardTextParser.cleanName(it.text) }
+        val stripOk = stripName != null && sameName(stripName, cardName)
         val name = when {
-            nameLine != null -> Mark.Ok
+            stripOk || nameLine != null -> Mark.Ok
             topName != null -> Mark.Wrong
             else -> Mark.Unread
         }
-        val shownName = nameLine?.let { CardTextParser.cleanName(it.text) } ?: topName
+        val shownName = if (stripOk) stripName else nameLine?.let { CardTextParser.cleanName(it.text) } ?: topName
 
         return Result(Mark.Ok, number, name, shownNumber, shownName)
     }
@@ -144,7 +147,10 @@ object PictureCheck {
      * name starts the same (Mewtwo for Mew) still doesn't match.
      */
     private fun samePokemonName(read: String, card: String): Boolean {
+        val mega = PocketMatcher.isMega(card)
         val cardWords = words(card).let { all -> all.filter { it !in suffixes }.ifEmpty { all } }
+            // A Mega card's "M" or "Mega" isn't part of the Pokémon's name ("M Gardevoir EX").
+            .let { w -> if (mega && w.size > 1) w.drop(1) else w }
         val core = cardWords.joinToString("")
         if (core.length < 3) return false
         val size = cardWords.size
@@ -153,7 +159,14 @@ object PictureCheck {
             val joined = readWords.drop(start).take(size).joinToString("")
             val trimmed = suffixes.firstOrNull { joined.length > it.length + 2 && joined.endsWith(it) }
                 ?.let { joined.removeSuffix(it) }
-            listOfNotNull(joined, trimmed).any { it == core || distance(it, core) <= allowedFor(core) }
+            val plain = listOfNotNull(joined, trimmed)
+            // The fancy Mega "M" is often read stuck onto the name ("MGardevoirEX") or as
+            // another letter, so on a Mega card up to two letters in front are let go.
+            val tries = if (!mega) plain else plain.flatMap { t ->
+                val rest = t.removePrefix("mega")
+                listOf(t, rest, rest.drop(1), rest.drop(2)).filter { it.length >= core.length - 1 }
+            }
+            tries.any { it == core || distance(it, core) <= allowedFor(core) }
         }
     }
 

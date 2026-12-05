@@ -76,6 +76,36 @@ class PictureCheckTest {
         assertEquals(Outcome.Match, r.outcome)
     }
 
+    @Test fun megaNamesMatch() {
+        // Ril's M Gardevoir EX (Celebrations): the fancy Mega "M" is read stuck onto the name.
+        assertTrue(PictureCheck.sameName("MGardevoirEX", "M Gardevoir EX"))
+        assertTrue(PictureCheck.sameName("M Gardevoir EX", "M Gardevoir EX"))
+        assertTrue(PictureCheck.sameName("MGardevoir", "M Gardevoir EX"))
+        assertTrue(PictureCheck.sameName("WGardevoirX", "M Gardevoir EX"))
+        assertTrue(PictureCheck.sameName("Gardevoir EX", "M Gardevoir EX"))
+        assertTrue(PictureCheck.sameName("MGardevoirEX", "Mega Gardevoir ex"))
+        assertFalse(PictureCheck.sameName("MGallade EX", "M Gardevoir EX"))
+        val r = PictureCheck.judge(listOf(line("MEGA", 10), line("MGardevoirEX HP210", 22), line("106/160", 530)), "106", "M Gardevoir EX")
+        assertEquals(Outcome.Match, r.outcome)
+    }
+
+    @Test fun nameFromTheTopStripWins() {
+        // The top strip, enlarged: small "MEGA" box, the big name, the HP.
+        val strip = listOf(
+            TextLine("MEGA", 10, 10, 90, 40),
+            TextLine("MGardevoirEX", 120, 20, 700, 110),
+            TextLine("HP210", 1000, 30, 1300, 90),
+        )
+        assertEquals("MGardevoirEX", com.hybrid87sg.bindertracker.scan.CardTextParser.nameFromStrip(strip))
+        // The whole card read something else at the top, but the strip decides.
+        val r = PictureCheck.judge(listOf(line("Brilliant Arrow", 20), line("106/160", 530)), "106", "M Gardevoir EX", nameStrip = strip)
+        assertEquals(Outcome.Match, r.outcome)
+        assertEquals("MGardevoirEX", r.readName)
+        // A strip with another Pokémon's name is refused.
+        val other = listOf(TextLine("Gallade EX", 120, 20, 700, 110))
+        assertEquals(Outcome.NotThisCard, PictureCheck.judge(emptyList(), "106", "M Gardevoir EX", nameStrip = other).outcome)
+    }
+
     @Test fun cardShape() {
         assertTrue(PictureCheck.isCardShaped(630, 880))
         assertTrue(PictureCheck.isCardShaped(734, 1024))

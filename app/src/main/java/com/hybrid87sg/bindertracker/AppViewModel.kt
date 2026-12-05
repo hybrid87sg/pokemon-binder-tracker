@@ -784,7 +784,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val (index, numbers) = recognizer.describe(flat) ?: return Recognition(null, false, emptyList())
         // 2. Shortlist about 20 look-alikes with the AI picture model: among
         //    cards with the name that was read if there is one, else all cards.
-        val sameName = card.name?.let { PocketMatcher.sameName(it, db.cardDao().searchByName(it, limit = 400)) }.orEmpty()
+        val sameName = card.name?.let { cardsNamed(it) }.orEmpty()
         val ranked = if (sameName.isNotEmpty()) index.rank(numbers, sameName.map { it.id }) else emptyList()
         val shortlist = (ranked.ifEmpty { index.nearest(numbers, count = SHORTLIST) }).take(SHORTLIST)
             .mapNotNull { g -> db.cardDao().get(g.cardId) }
@@ -932,6 +932,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** True once the card pictures list (for the artwork step) is on the phone. */
     val picturesListReady: Boolean get() = recognizer.isDownloaded
 
+    // Every card name, kept after the first time it's needed (only read when a name wasn't found directly).
+    private var allCardNames: List<String>? = null
+
+    /**
+     * The cards called [readName], allowing for how the camera misreads names:
+     * 1. the name as read ("Charizard ex"),
+     * 2. just the Pokémon's own name, without endings or a Mega "M" stuck on
+     *    ("MGardevoirEX" finds the cards with "Gardevoir" in the name),
+     * 3. the real card names that are one letter off ("Charlzard").
+     */
+    private suspend fun cardsNamed(readName: String): List<Card> {
+        val dao = db.cardDao()
+        PocketMatcher.sameName(readName, dao.searchByName(readName, limit = 400)).takeIf { it.isNotEmpty() }?.let { return it }
+        val core = PocketMatcher.core(readName)
+        if (core.length >= 3 && core != PocketMatcher.simplify(readName)) {
+            PocketMatcher.sameName(readName, dao.searchByName(core, limit = 400)).takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        val names = allCardNames ?: dao.allNames().also { if (it.isNotEmpty()) allCardNames = it }
+        return PocketMatcher.closestNames(readName, names).take(8)
+            .flatMap { dao.searchByName(it, limit = 100) }
+            .distinctBy { it.id }
+            .let { PocketMatcher.sameName(readName, it) }
+    }
+
     /**
      * The quick checks, run on every look: card number and set, then name,
      * then moves. Only reads the phone's card list (and TCGdex for moves the
@@ -952,7 +976,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val name = read.name ?: return LiveCheck.Unsure(null, emptyList(), 0, false, numberFound)
         // 2. The name: which cards are called this.
-        val named = PocketMatcher.sameName(name, dao.searchByName(name, limit = 400))
+        val named = cardsNamed(name)
         if (named.isEmpty()) return LiveCheck.Unsure(name, emptyList(), 0, false, numberFound)
         if (named.size == 1) return LiveCheck.Sure(named.first(), LiveStep.Name, 1)
         // If the set size was read, cards from sets of that size come first.

@@ -50,9 +50,10 @@ object CardTextParser {
     // \b means "word edge", so we don't grab digits from the middle of other text.
     private val numberRegex = Regex("""\b([A-Z]{0,4}\d{1,3}[a-z]?)\s*/\s*([A-Z]{0,4})(\d{1,3})\b""")
 
-    // Words printed above or next to the name that are not part of it.
+    // Words printed above or next to the name that are not part of it
+    // (older Mega cards have a "MEGA" box above the name).
     private val leadingNoise = Regex(
-        """^(BASIC|STAGE\s*[12I]?|TRAINER|ITEM|SUPPORTER|STADIUM|POK[EÉ]MON\s+TOOL|SPECIAL\s+ENERGY|BASIC\s+ENERGY|RESTORED)\b[\s:.-]*""",
+        """^(BASIC|STAGE\s*[12I]?|TRAINER|ITEM|SUPPORTER|STADIUM|POK[EÉ]MON\s+TOOL|SPECIAL\s+ENERGY|BASIC\s+ENERGY|RESTORED|MEGA(?!\s*EVOLUTION))\b[\s:.-]*""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -130,6 +131,16 @@ object CardTextParser {
         }
         return null
     }
+
+    /**
+     * The name read from just the strip across the top of a card (see
+     * NameStrip). The name is printed in the biggest letters there, so the
+     * tallest line that can be a name wins; the small "MEGA" box, "BASIC"
+     * and the HP are skipped.
+     */
+    fun nameFromStrip(lines: List<TextLine>): String? =
+        lines.sortedByDescending { it.bottom - it.top }
+            .firstNotNullOfOrNull { cleanName(it.text) }
 
     /** Tidies one line into a name, or returns null if it can't be a name. */
     fun cleanName(raw: String): String? {

@@ -31,7 +31,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** The colours for words written on a binder page (the card names and numbers under the cards). */
-data class OnPage(val ink: Color, val muted: Color)
+data class OnPage(val ink: Color, val muted: Color, val page: Color)
 
 /** What the binder page under the cards is like, so their names stay easy to read on it. Null = the plain light page. */
 val LocalOnPage = staticCompositionLocalOf<OnPage?> { null }
@@ -40,9 +40,11 @@ val LocalOnPage = staticCompositionLocalOf<OnPage?> { null }
 fun PagePattern.pageColor(): Color = Color(PagePatternMath.pageColour(page))
 
 /** Light words on a dark page, dark words on a light one. */
-fun PagePattern.onPage(): OnPage =
-    if (pageColor().luminance() > 0.18f) OnPage(Color(0xFF15131C), Color(0xFF4A4756))
-    else OnPage(Color(0xFFF2F2F5), Color(0xFFB7BAC4))
+fun PagePattern.onPage(): OnPage {
+    val page = pageColor()
+    return if (page.luminance() > 0.18f) OnPage(Color(0xFF15131C), Color(0xFF4A4756), page)
+    else OnPage(Color(0xFFF2F2F5), Color(0xFFB7BAC4), page)
+}
 
 /** The ball colour for "App colour": your main app colour, made light and clear enough to show on a dark page. */
 fun appBallColour(): Color {

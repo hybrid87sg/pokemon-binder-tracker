@@ -67,7 +67,11 @@ object PageReader {
                 TextLine(line.text, box.left, box.top, box.right, box.bottom)
             }
         }
-        return CardTextParser.readPocket(0, lines, pocketTop = 0, pocketHeight = card.height)
+        val whole = CardTextParser.readPocket(0, lines, pocketTop = 0, pocketHeight = card.height)
+        // The name is read again from just the top strip, enlarged: clearer, and
+        // nothing else on the card can be taken for it. Falls back to the whole read.
+        val top = NameStrip.name(recognizer, card)
+        return if (top != null) whole.copy(name = top) else whole
     }
 
     /**

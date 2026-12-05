@@ -35,14 +35,14 @@ object PictureChecker {
             if (PictureCheck.isCardShaped(photo.width, photo.height)) photo else DetailMatcher.straighten(photo)
         } ?: return Checked(PictureCheck.noCard, null)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val lines = try {
+        val (lines, strip) = try {
             // Small saved pictures are enlarged first, so the text is big enough to read.
             val whole = withContext(Dispatchers.Default) { enlarge(card, WHOLE_HEIGHT) }
-            read(recognizer, whole)
+            read(recognizer, whole) to NameStrip.lines(recognizer, card)
         } finally {
             recognizer.close()
         }
-        return Checked(PictureCheck.judge(lines, cardNumber, cardName), card)
+        return Checked(PictureCheck.judge(lines, cardNumber, cardName, nameStrip = strip), card)
     }
 
     private suspend fun read(recognizer: com.google.mlkit.vision.text.TextRecognizer, picture: Bitmap, topOffset: Int = 0): List<TextLine> =
