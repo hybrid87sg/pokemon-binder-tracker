@@ -119,6 +119,21 @@ class CardTextParserTest {
         assertEquals("Charlzard".let { PocketMatcher.samePokemon("Charizard", it) }, true)
     }
 
+    @Test fun nidorinaPromoName() {
+        // Ril's Nidorina (MEP 101): the top strip holds the STAGE 1 badge, the name,
+        // "Evolves from Nidoran♀" and the HP. Ways the phone might read it:
+        fun strip(vararg l: Pair<String, Int>) = l.mapIndexed { i, (t, h) -> TextLine(t, 10 + i * 100, 10, 90 + i * 100, 10 + h) }
+        assertEquals("Nidorina", CardTextParser.nameFromStrip(strip("STAGE1" to 30, "Nidorina" to 80, "Evolves from Nidoran ♀" to 30, "HP90" to 90)))
+        assertEquals("Nidorina", CardTextParser.nameFromStrip(strip("STAGE1 Nidorina" to 80, "HP 90" to 85)))
+        assertEquals("Nidorina", CardTextParser.nameFromStrip(strip("STAGE1Nidorina HP90" to 90)))
+        assertEquals("Nidorina", CardTextParser.nameFromStrip(strip("STAGEl Nidorina" to 80, "90" to 90)))
+        assertEquals("Nidorina", CardTextParser.nameFromStrip(strip("STAGE 1 Nidorina" to 80)))
+        // The badge must not eat a real name's first letter.
+        assertEquals("Lanturn", CardTextParser.cleanName("STAGE 1 Lanturn"))
+        assertEquals("Ivysaur", CardTextParser.cleanName("STAGE1 Ivysaur HP 90"))
+        assertEquals(listOf("Nidorina"), PocketMatcher.withoutLeadingWords("Stagel Nidorina"))
+    }
+
     @Test fun readingMessages() {
         assertEquals("Recognised all 9 cards. Tap one to check or change it.", ReadingSummary(9, 9, 9, 0, rescan = false).message())
         assertEquals(

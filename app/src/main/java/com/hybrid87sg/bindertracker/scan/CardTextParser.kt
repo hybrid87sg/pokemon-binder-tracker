@@ -57,6 +57,10 @@ object CardTextParser {
         RegexOption.IGNORE_CASE,
     )
 
+    // The stage badge, often read stuck onto the name or with its number misread:
+    // "STAGE1Nidorina", "STAGEl Nidorina", "STAGEZ) Solgaleo".
+    private val stageBadge = Regex("""^STAGE(?:\s*[12Z]|[IL|!])?[\s:.)\]-]*""", RegexOption.IGNORE_CASE)
+
     // Hit points printed after the name, e.g. "Pikachu HP 60" or "Pikachu 60HP".
     private val trailingHp = Regex("""(\s*HP\s*\d+|\s*\d+\s*HP|\s+\d{2,3})\s*$""", RegexOption.IGNORE_CASE)
 
@@ -146,7 +150,7 @@ object CardTextParser {
     fun cleanName(raw: String): String? {
         var text = raw.trim()
         // Remove "BASIC", "STAGE 1" etc. at the start (sometimes twice, e.g. "BASIC POKÉMON TOOL").
-        repeat(2) { text = text.replace(leadingNoise, "").trim() }
+        repeat(2) { text = text.replace(stageBadge, "").replace(leadingNoise, "").trim() }
         if (notAName.containsMatchIn(text) || pokemonLabel.matches(text)) return null
         text = text.replace(trailingHp, "").trim()
         // A name needs at least 3 letters (so stray marks like "~" or "V" alone are skipped).

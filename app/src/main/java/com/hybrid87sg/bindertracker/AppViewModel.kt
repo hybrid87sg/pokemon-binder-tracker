@@ -950,10 +950,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             PocketMatcher.sameName(readName, dao.searchByName(core, limit = 400)).takeIf { it.isNotEmpty() }?.let { return it }
         }
         val names = allCardNames ?: dao.allNames().also { if (it.isNotEmpty()) allCardNames = it }
-        return PocketMatcher.closestNames(readName, names).take(8)
+        PocketMatcher.closestNames(readName, names).take(8)
             .flatMap { dao.searchByName(it, limit = 100) }
             .distinctBy { it.id }
             .let { PocketMatcher.sameName(readName, it) }
+            .takeIf { it.isNotEmpty() }?.let { return it }
+        // 4. A misread label stuck in front of the name ("Stagel Nidorina"): try without the first word(s).
+        for (rest in PocketMatcher.withoutLeadingWords(readName)) {
+            PocketMatcher.sameName(rest, dao.searchByName(rest, limit = 400)).takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        return emptyList()
     }
 
     /**

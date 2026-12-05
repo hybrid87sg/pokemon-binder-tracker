@@ -51,6 +51,16 @@ object PocketMatcher {
         return joined
     }
 
+    /**
+     * The reading with its first word left off, then the first two, and so on
+     * ("Stagel Nidorina" -> "Nidorina"), for when a misread label in front of
+     * the name stops it being found. Only parts of 3+ letters.
+     */
+    fun withoutLeadingWords(name: String): List<String> {
+        val parts = name.trim().split(Regex("""\s+"""))
+        return (1 until parts.size).map { parts.drop(it).joinToString(" ") }.filter { simplify(it).length >= 3 }
+    }
+
     /** True for a Mega Pokémon's card ("M Gardevoir EX", "Mega Lucario ex"). */
     fun isMega(name: String): Boolean = words(name).let { it.size > 1 && it.first() in megaWords }
 
