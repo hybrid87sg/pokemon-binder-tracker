@@ -29,6 +29,12 @@ object PocketMatcher {
      */
     fun sameName(readName: String, candidates: List<Card>): List<Card> {
         val name = simplify(readName).takeIf { it.length >= 3 } ?: return emptyList()
+        // An ending was read clearly ("Charizard ex"): cards with exactly that name come first,
+        // so "Charizard" (a different card) isn't mixed in. Without an ending, both stay,
+        // because the small "ex" is often missed.
+        if (name != core(readName)) {
+            candidates.filter { simplify(it.name) == name }.takeIf { it.isNotEmpty() }?.let { return it }
+        }
         return candidates.filter { simplify(it.name).let { n -> n == name || sameApartFromSuffix(n, name) } || samePokemon(it.name, readName) }
     }
 
@@ -49,6 +55,16 @@ object PocketMatcher {
             .firstOrNull { joined.length > it.length + 3 && joined.endsWith(it) }
             ?.let { joined = joined.removeSuffix(it) }
         return joined
+    }
+
+    /**
+     * The reading with its first word left off, then the first two, and so on
+     * ("Stagel Nidorina" -> "Nidorina"), for when a misread label in front of
+     * the name stops it being found. Only parts of 3+ letters.
+     */
+    fun withoutLeadingWords(name: String): List<String> {
+        val parts = name.trim().split(Regex("""\s+"""))
+        return (1 until parts.size).map { parts.drop(it).joinToString(" ") }.filter { simplify(it).length >= 3 }
     }
 
     /** True for a Mega Pokémon's card ("M Gardevoir EX", "Mega Lucario ex"). */
