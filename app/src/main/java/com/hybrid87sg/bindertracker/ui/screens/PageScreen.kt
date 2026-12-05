@@ -2146,9 +2146,15 @@ private fun PocketTile(
             Spacer(Modifier.height(LabelGap))
             // A card or grey missing card: its name and number sit on a soft tint of the app colour,
             // like a little name tag, so they're easy to read on any page pattern.
-            val tagged = (pocket.cardId != null || ghost != null) && batch != BatchMark.Target && batch != BatchMark.Free
+            // Me > Appearance > Name tags: one tag for both lines, a tag per line, or none.
+            val tagStyle = com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.style
+            val tagTint = AppColors.Accent.copy(alpha = com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.strength.alpha)
+            val tagged = (pocket.cardId != null || ghost != null) && batch != BatchMark.Target && batch != BatchMark.Free &&
+                tagStyle != com.hybrid87sg.bindertracker.ui.theme.NameTagStyle.Off
+            val perLine = tagged && tagStyle == com.hybrid87sg.bindertracker.ui.theme.NameTagStyle.Each
+            val lineTag = if (perLine) Modifier.clip(RoundedCornerShape(6.dp)).background(tagTint) else Modifier
             Column(
-                if (tagged) Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AppColors.Accent.copy(alpha = LabelTint)).padding(start = 3.dp, end = 3.dp, bottom = TagPad)
+                if (tagged && !perLine) Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(tagTint).padding(start = 3.dp, end = 3.dp, bottom = TagPad)
                 else Modifier.padding(bottom = TagPad),
             ) {
             Text(
@@ -2170,7 +2176,7 @@ private fun PocketTile(
                     batch == BatchMark.Free -> Modifier.padding(horizontal = LabelInset, vertical = 2.dp)
                     pocket.cardId == null && !pocket.isEmpty && ghost == null ->
                         Modifier.clip(RoundedCornerShape(6.dp)).background(CheckFill).padding(horizontal = 3.dp, vertical = 2.dp)
-                    else -> Modifier.padding(horizontal = LabelInset, vertical = 2.dp)
+                    else -> lineTag.padding(horizontal = LabelInset, vertical = 2.dp)
                 }),
             )
             // Just the card number under the name (the expansion is in card view).
@@ -2184,7 +2190,7 @@ private fun PocketTile(
                     color = onPage?.muted ?: AppColors.Muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.graphicsLayer { alpha = 1f - 0.6f * filterDim }.padding(horizontal = LabelInset),
+                    modifier = Modifier.graphicsLayer { alpha = 1f - 0.6f * filterDim }.then(lineTag).padding(horizontal = LabelInset),
                 )
             }
             }
@@ -2287,8 +2293,7 @@ private val NameLine = 17.sp
 private val NumberGap = 1.dp
 private val NumberLine = 15.sp
 private val LabelInset = 3.dp
-// The name tag's tint (app colour at this strength) and the room under the number inside it.
-private const val LabelTint = 0.18f
+// The room under the number inside its name tag.
 private val TagPad = 2.dp
 // Space between the binder and the "7 of 9 filled" line.
 private val BelowPage = 8.dp

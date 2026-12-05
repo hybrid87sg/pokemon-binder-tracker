@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
         // Light or dark: read the saved choice and pick the colours before
         // anything is drawn, so the first frame already has the right ones.
         ThemeSetting.load(this)
+        com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.load(this)
         AppColourSetting.load(this)
         com.hybrid87sg.bindertracker.ui.theme.PagePatternSetting.load(this)
         val startDark = ThemeSetting.isDark(ThemeSetting.mode, ThemeSetting.phoneIsDark(this))
