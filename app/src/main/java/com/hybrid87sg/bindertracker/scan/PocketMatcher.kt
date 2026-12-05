@@ -29,6 +29,12 @@ object PocketMatcher {
      */
     fun sameName(readName: String, candidates: List<Card>): List<Card> {
         val name = simplify(readName).takeIf { it.length >= 3 } ?: return emptyList()
+        // An ending was read clearly ("Charizard ex"): cards with exactly that name come first,
+        // so "Charizard" (a different card) isn't mixed in. Without an ending, both stay,
+        // because the small "ex" is often missed.
+        if (name != core(readName)) {
+            candidates.filter { simplify(it.name) == name }.takeIf { it.isNotEmpty() }?.let { return it }
+        }
         return candidates.filter { simplify(it.name).let { n -> n == name || sameApartFromSuffix(n, name) } || samePokemon(it.name, readName) }
     }
 

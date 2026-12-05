@@ -134,6 +134,18 @@ class CardTextParserTest {
         assertEquals(listOf("Nidorina"), PocketMatcher.withoutLeadingWords("Stagel Nidorina"))
     }
 
+    @Test fun readEndingKeepsCardsApart() {
+        val plain = card("a-4", "4", "Charizard")
+        val ex = card("b-6", "6", "Charizard ex")
+        // "ex" read: only Charizard ex.
+        assertEquals(listOf(ex), PocketMatcher.sameName("Charizard ex", listOf(plain, ex)))
+        // No ending read (it's small and often missed): both stay, moves and artwork decide.
+        assertEquals(listOf(plain, ex), PocketMatcher.sameName("Charizard", listOf(plain, ex)))
+        // Ending misread ("X" for GX): falls back to the looser match.
+        val gx = card("c-9", "9", "Solgaleo GX")
+        assertEquals(listOf(gx), PocketMatcher.sameName("SolgaleoX", listOf(gx)))
+    }
+
     @Test fun readingMessages() {
         assertEquals("Recognised all 9 cards. Tap one to check or change it.", ReadingSummary(9, 9, 9, 0, rescan = false).message())
         assertEquals(
