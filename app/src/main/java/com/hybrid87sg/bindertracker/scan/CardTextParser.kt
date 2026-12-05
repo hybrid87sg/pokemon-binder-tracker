@@ -132,6 +132,16 @@ object CardTextParser {
         return null
     }
 
+    /**
+     * The name read from just the strip across the top of a card (see
+     * NameStrip). The name is printed in the biggest letters there, so the
+     * tallest line that can be a name wins; the small "MEGA" box, "BASIC"
+     * and the HP are skipped.
+     */
+    fun nameFromStrip(lines: List<TextLine>): String? =
+        lines.sortedByDescending { it.bottom - it.top }
+            .firstNotNullOfOrNull { cleanName(it.text) }
+
     /** Tidies one line into a name, or returns null if it can't be a name. */
     fun cleanName(raw: String): String? {
         var text = raw.trim()
