@@ -834,6 +834,17 @@ private fun App(
                             onJump = { id -> showGlossary = false; pageId = id },
                             onAddPages = { count -> vm.addPages(b, count) },
                             onOpenMissing = { showGlossary = false; nav.navigate("missing/${b.id}") },
+                            onDeletePages = { ids, done ->
+                                // On a page that's going: move to the page before it first (or the next one left).
+                                if (pageId in ids) {
+                                    val gone = ids.toSet()
+                                    val at = siblings.indexOfFirst { it.id == pageId }
+                                    val before = siblings.take(at.coerceAtLeast(0)).lastOrNull { it.id !in gone }
+                                    val after = siblings.drop(at + 1).firstOrNull { it.id !in gone }
+                                    (before ?: after)?.let { pageId = it.id }
+                                }
+                                vm.deleteEmptyPages(b.id, ids, done)
+                            },
                         )
                     }
                     }

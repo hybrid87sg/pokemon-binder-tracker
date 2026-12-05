@@ -181,6 +181,9 @@ interface PageDao {
     @Query("DELETE FROM pages WHERE id = :pageId")
     suspend fun deletePageRow(pageId: String)
 
+    @Query("SELECT id FROM pages WHERE binderId = :binderId")
+    suspend fun pageIdsOf(binderId: String): List<String>
+
     // ---- Online sync ----
 
     @Query("SELECT * FROM pages WHERE id = :id")
