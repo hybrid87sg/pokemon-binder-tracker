@@ -95,6 +95,30 @@ class CardTextParserTest {
         assertNull(PocketMatcher.pick(ReadCard(0, "Mewtwo", "025", null, ""), listOf(mew)))
     }
 
+    @Test fun megaCardsAreFound() {
+        // Ril's M Gardevoir EX: a "MEGA" box above the name and the fancy "M" stuck onto it.
+        val lines = listOf(
+            line("MEGA", top = 5),
+            line("MGardevoirEX HP210", top = 30),
+            line("Mega Evolution rule", top = 600),
+            line("106/160", top = 900),
+        )
+        val read = CardTextParser.readPocket(0, lines, pocketTop = 0, pocketHeight = 1000)
+        assertEquals("MGardevoirEX", read.name)
+        val mega = card("cel25c-106", "106", "M Gardevoir EX")
+        val plain = card("xy5-105", "106", "Gardevoir")
+        assertEquals(mega, PocketMatcher.pick(read, listOf(plain, mega)))
+        assertEquals("gardevoir", PocketMatcher.core("M Gardevoir EX"))
+        assertEquals("gardevoir", PocketMatcher.core("MGardevoirEX").removePrefix("m"))
+        assertTrue(PocketMatcher.samePokemon("Mega Gardevoir ex", "Gardevoir ex"))
+        assertTrue(PocketMatcher.samePokemon("M Gardevoir EX", "WGardevoir EX"))
+        assertEquals(listOf("M Gardevoir EX"), PocketMatcher.closestNames("MGardevoirEX", listOf("Gallade", "M Gardevoir EX", "Mewtwo")))
+        // Still never mixes up Mew and Mewtwo, or Meganium with a Mega card.
+        assertTrue(!PocketMatcher.samePokemon("Mew", "Mewtwo"))
+        assertEquals("Meganium", CardTextParser.cleanName("STAGE 2 Meganium HP 150"))
+        assertEquals("Charlzard".let { PocketMatcher.samePokemon("Charizard", it) }, true)
+    }
+
     @Test fun readingMessages() {
         assertEquals("Recognised all 9 cards. Tap one to check or change it.", ReadingSummary(9, 9, 9, 0, rescan = false).message())
         assertEquals(

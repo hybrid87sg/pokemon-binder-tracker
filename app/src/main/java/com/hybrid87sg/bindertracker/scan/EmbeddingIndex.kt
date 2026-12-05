@@ -133,7 +133,8 @@ object GuessPicker {
         if (readName != null) {
             val agrees = guesses.firstOrNull { (_, card) ->
                 val name = PocketMatcher.simplify(card.first)
-                val nameOk = name == readName || PocketMatcher.sameApartFromSuffix(name, readName)
+                val nameOk = name == readName || PocketMatcher.sameApartFromSuffix(name, readName) ||
+                    PocketMatcher.samePokemon(card.first, read.name.orEmpty())
                 nameOk && (readNumber == null || PocketMatcher.numberKey(card.second) == readNumber)
             }
             if (agrees != null) return agrees.first.cardId

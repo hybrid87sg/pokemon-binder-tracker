@@ -37,6 +37,10 @@ interface CardDao {
     )
     suspend fun searchByName(name: String, limit: Int = 100, seriesId: String = "", setId: String = ""): List<Card>
 
+    /** Every different card name, for matching a misread name against real ones. */
+    @Query("SELECT DISTINCT name FROM cards")
+    suspend fun allNames(): List<String>
+
     // "025" and "25" both match card number 25, so leading zeros are ignored.
     @Query(
         """
