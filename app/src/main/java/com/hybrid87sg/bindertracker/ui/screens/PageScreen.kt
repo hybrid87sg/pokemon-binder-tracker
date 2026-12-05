@@ -1438,11 +1438,29 @@ fun PageScreen(
         )
     }
 
-    if (confirmDelete) {
+    // Only a fully empty page can be deleted (no card in any pocket), and a binder keeps at least one page.
+    val cardsOnPage = pockets.count { it.cardId != null }
+    if (confirmDelete && (cardsOnPage > 0 || pageCount == 1)) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Can't delete page $pageNumber") },
+            text = {
+                Text(
+                    if (cardsOnPage > 0) {
+                        "Page $pageNumber still has ${if (cardsOnPage == 1) "1 card" else "$cardsOnPage cards"}. " +
+                            "Move or clear ${if (cardsOnPage == 1) "it" else "them"} first, then you can delete the page."
+                    } else {
+                        "A binder needs at least one page."
+                    },
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirmDelete = false }) { Text("OK") } },
+        )
+    } else if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete page $pageNumber?") },
-            text = { Text("This removes the page and its cards from $binderName. You can't undo this.") },
+            text = { Text("Page $pageNumber has no cards. It's removed from $binderName and the pages after it move up.") },
             confirmButton = {
                 TextButton(
                     onClick = { confirmDelete = false; onDeletePage() },

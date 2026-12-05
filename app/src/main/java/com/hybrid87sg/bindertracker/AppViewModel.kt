@@ -1295,11 +1295,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 
+    /** Deletes one page, but only if it's still fully empty (no card in any pocket) and not the binder's last page. */
     fun deletePage(page: Page) {
         viewModelScope.launch {
+            if (pageDao.pocketsOf(page.id).any { it.cardId != null }) return@launch
+            if (pageDao.pageIdsOf(page.binderId).size <= 1) return@launch
             page.photoPath?.let { File(it).delete() }
             pageDao.deletePage(page.id)
             cloud.pageDeleted(page.binderId, page.id)
+        }
+    }
+
+    /**
+     * Edit pages in the Glossary: deletes the picked pages that are still fully
+     * empty. Each page is checked again right before, so a card someone sharing
+     * the binder just put in keeps its page. A binder always keeps one page.
+     * [onDone] gets how many pages went and how many were kept.
+     */
+    fun deleteEmptyPages(binderId: String, pageIds: List<String>, onDone: (deleted: Int, kept: Int) -> Unit = { _, _ -> }) {
+        viewModelScope.launch {
+            var left = pageDao.pageIdsOf(binderId).size
+            var deleted = 0
+            pageIds.forEach { id ->
+                val page = pageDao.getPage(id) ?: return@forEach
+                if (page.binderId != binderId || left <= 1) return@forEach
+                if (pageDao.pocketsOf(id).any { it.cardId != null }) return@forEach
+                page.photoPath?.let { File(it).delete() }
+                pageDao.deletePage(id)
+                cloud.pageDeleted(binderId, id)
+                left--
+                deleted++
+            }
+            onDone(deleted, pageIds.size - deleted)
         }
     }
 }
