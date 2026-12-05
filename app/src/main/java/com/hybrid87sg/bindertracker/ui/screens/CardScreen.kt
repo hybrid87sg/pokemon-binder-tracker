@@ -124,7 +124,7 @@ data class CardBrowse(
     val start: Int = 0,
     // Shown under the card, e.g. "in Kanto Favourites".
     val listName: String? = null,
-    // The Missing cards page of this binder, for its "Put it in" box.
+    // The Missing cards page of this binder, for its "Scan it in" box.
     val checklistBinderId: String? = null,
 )
 
@@ -167,7 +167,7 @@ fun CardRoute(
     // Opened from Missing cards: whether the card is in the binder, and where it goes.
     missingStatus: (Card) -> MissingStatus? = { null },
     onPutIn: (Card, Checklist.Spot) -> Unit = { _, _ -> },
-    onScanInto: (Checklist.Spot) -> Unit = {},
+    onScanInto: (Card, Checklist.Spot) -> Unit = { _, _ -> },
     // Pokédex facts for a National Pokédex number, and the names of the cards in your binders.
     loadPokedex: suspend (Int) -> Result<PokedexInfo> = { Result.failure(IllegalStateException()) },
     loadOwnedNames: suspend () -> Set<String> = { emptySet() },
@@ -228,7 +228,7 @@ fun CardRoute(
         onMove = { step -> (index + step).takeIf { it in items.indices }?.let { index = it; true } ?: false },
         missing = missingStatus(card),
         onPutIn = { spot -> onPutIn(card, spot) },
-        onScanInto = onScanInto,
+        onScanInto = { spot -> onScanInto(card, spot) },
         dexSlots = dexIds.map { DexSlot(it, dex[it], dexFailed[it] == true) },
         onDexRetry = { dexAttempt++ },
         ownedNames = ownedNames,
@@ -636,10 +636,10 @@ private fun MissingBox(status: MissingStatus, onPutIn: (Checklist.Spot) -> Unit,
                     )
                 }
             }
+            // Only scanning puts a missing card in, so we know you really have it.
+            // (If the scan can't match it 3 times, it offers to search for the card instead.)
             if (status.canEdit) {
-                PrimaryButton(text = "Put it in", onClick = { onPutIn(spot) })
-                // A soft second button instead of an outlined one.
-                com.hybrid87sg.bindertracker.ui.components.TonalButton("Scan it in to check", onClick = { onScanInto(spot) })
+                PrimaryButton(text = "Scan it in", onClick = { onScanInto(spot) }, icon = com.hybrid87sg.bindertracker.R.drawable.ic_camera)
             }
         }
     }
