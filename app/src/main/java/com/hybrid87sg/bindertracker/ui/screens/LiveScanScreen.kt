@@ -98,7 +98,7 @@ private val FailRed = Color(0xFFFFB4AB)
 // How long a card can be in view, without a sure match, before search opens.
 private const val SEARCH_AFTER_MS = 4_000L
 // Scanning a missing card: how many failed tries before we suggest searching for it.
-const val MISSING_SCAN_TRIES = 3
+const val MISSING_SCAN_TRIES = 5
 // How often the camera picture is read (at most).
 private const val LOOK_EVERY_MS = 200L
 
@@ -177,7 +177,7 @@ fun LiveScanRoute(
     actions: LiveScanActions,
     onBack: () -> Unit,
     // Scanning a missing card in: its name. Then the camera doesn't jump to search when it
-    // isn't sure; it counts a failed try instead, and after 3 suggests searching for this card.
+    // isn't sure; it counts a failed try instead, and after 5 suggests searching for this card.
     wantedName: String? = null,
 ) {
     val context = LocalContext.current
@@ -277,7 +277,7 @@ fun LiveScanRoute(
             ladder = Ladder(); locked = false
         }
 
-        // Missing card: this try didn't work. Count it, and after 3 stop and suggest searching.
+        // Missing card: this try didn't work. Count it, and after 5 stop and suggest searching.
         fun failedTry(picture: Bitmap) {
             fails += 1
             lastPicture = picture
@@ -524,7 +524,7 @@ fun LiveScanScreen(
     cameraPreview: @Composable (Modifier) -> Unit,
     // Scanning a missing card: failed tries so far (null = an ordinary scan).
     tries: Int? = null,
-    // After 3 failed tries: suggest searching for [wantedName] instead.
+    // After 5 failed tries: suggest searching for [wantedName] instead.
     giveUp: Boolean = false,
     wantedName: String? = null,
     onSearchWanted: () -> Unit = {},
@@ -598,7 +598,7 @@ fun LiveScanScreen(
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
               if (giveUp && wantedName != null) {
-                // 3 failed scans: search for the card instead (or keep trying).
+                // 5 failed scans: search for the card instead (or keep trying).
                 Text("Still can't match it?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.Ink)
                 Text(
                     "$MISSING_SCAN_TRIES scans didn't work. Lighting, sleeves and glare can get in the way. You can search for the card and put it in yourself.",
@@ -620,7 +620,7 @@ fun LiveScanScreen(
                     com.hybrid87sg.bindertracker.ui.components.TickSwitch(checked = autoNext, onCheckedChange = onAutoNextChange)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    // A missing card goes in by scanning, so we know you have it: no list until 3 tries fail.
+                    // A missing card goes in by scanning, so we know you have it: no list until 5 tries fail.
                     if (tries == null) {
                         TextButton(onClick = onChooseFromList) { Text("Choose from list", color = AppColors.AccentText, fontWeight = FontWeight.SemiBold) }
                     } else Spacer(Modifier.size(1.dp))

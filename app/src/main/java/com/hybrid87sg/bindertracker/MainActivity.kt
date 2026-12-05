@@ -602,7 +602,7 @@ private fun App(
                     },
                     missingStatus = { card -> checklist?.let { d -> missingStatus(d, entries, card) } },
                     onPutIn = { card, spot -> vm.setPocketCard(spot.pageId, spot.position, card.id) },
-                    // A missing card only goes in by scanning (search is offered after 3 failed tries).
+                    // A missing card only goes in by scanning (search is offered after 5 failed tries).
                     onScanInto = { card, spot -> nav.navigate("scancard/${spot.pageId}/${spot.position}?want=${Uri.encode(card.name)}") },
                     loadPokedex = vm::pokedex,
                     loadOwnedNames = vm::ownedCardNames,
