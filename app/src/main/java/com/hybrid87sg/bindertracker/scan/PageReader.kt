@@ -59,7 +59,13 @@ object PageReader {
      * Used many times a second while scanning live, so [recognizer] is made
      * once by the caller and reused.
      */
-    suspend fun readCard(recognizer: TextRecognizer, card: Bitmap): ReadCard {
+    // Runs in the background (not the screen's own thread), so the camera
+    // reading a few times a second never makes the screen stutter.
+    suspend fun readCard(recognizer: TextRecognizer, card: Bitmap): ReadCard = withContext(Dispatchers.Default) {
+        readCardHere(recognizer, card)
+    }
+
+    private suspend fun readCardHere(recognizer: TextRecognizer, card: Bitmap): ReadCard {
         val result = recognizer.process(InputImage.fromBitmap(card, 0)).await()
         val lines = result.textBlocks.flatMap { block ->
             block.lines.mapNotNull { line ->
