@@ -278,6 +278,8 @@ fun ScanTabRoute(
             AndroidView(
                 factory = { ctx ->
                     PreviewView(ctx).apply {
+                        // Draws like a normal view, so it slides smoothly with the tab.
+                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                         scaleType = PreviewView.ScaleType.FILL_CENTER
                         controller = camera.controller
                     }

@@ -967,7 +967,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * then moves. Only reads the phone's card list (and TCGdex for moves the
      * first time a name is seen), so it's fast enough to run live.
      */
-    suspend fun liveCheck(read: ReadCard): LiveCheck {
+    // In the background: matching a misread name compares it with every card
+    // name, which is too much work for the screen's own thread.
+    suspend fun liveCheck(read: ReadCard): LiveCheck = withContext(Dispatchers.Default) { liveCheckHere(read) }
+
+    private suspend fun liveCheckHere(read: ReadCard): LiveCheck {
         if (read.name == null && read.number == null) return LiveCheck.NoCard
         val dao = db.cardDao()
         // 1. Card number, with the set size after the slash ("025/198") to pick the set.
@@ -1004,7 +1008,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * running (all cards if [shortlist] is empty). Slower, so it runs once
      * per card, not on every look. Null when it isn't sure.
      */
-    suspend fun liveArtwork(read: ReadCard, picture: Bitmap, shortlist: List<Card>): Card? = runCatching {
+    suspend fun liveArtwork(read: ReadCard, picture: Bitmap, shortlist: List<Card>): Card? = withContext(Dispatchers.Default) { liveArtworkHere(read, picture, shortlist) }
+
+    private suspend fun liveArtworkHere(read: ReadCard, picture: Bitmap, shortlist: List<Card>): Card? = runCatching {
         if (!recognizer.isDownloaded) recognizer.download()
         if (shortlist.isEmpty()) {
             val found = recognise(read, picture)

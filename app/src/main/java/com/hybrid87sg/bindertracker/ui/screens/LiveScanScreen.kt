@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -80,6 +81,7 @@ import com.hybrid87sg.bindertracker.ui.components.BackButton
 import com.hybrid87sg.bindertracker.ui.theme.AppColors
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -137,22 +139,44 @@ private data class CropBox(val previewW: Float, val previewH: Float, val left: F
      * screen and trims the picture's edges ("fill centre"), so we undo that.
      * A little extra round the frame is kept, so the card's edges are in.
      */
-    fun cut(picture: Bitmap): Bitmap? {
-        val w = picture.width.toFloat()
-        val h = picture.height.toFloat()
+    fun cut(picture: Bitmap, turn: Int = 0): Bitmap? {
+        // The camera's picture may be sideways ([turn] degrees clockwise to be
+        // upright). Work out the frame in the upright picture, then find the same
+        // part of the sideways one, so only that small part is copied and turned
+        // (not the whole picture: that was ~20 MB of copying 5 times a second).
+        val quarter = turn == 90 || turn == 270
+        val rawW = picture.width
+        val rawH = picture.height
+        val upW = if (quarter) rawH else rawW
+        val upH = if (quarter) rawW else rawH
+        val w = upW.toFloat()
+        val h = upH.toFloat()
         if (w <= 0f || h <= 0f || previewW <= 0f || previewH <= 0f) return null
         val scale = max(previewW / w, previewH / h)
         val offX = (w * scale - previewW) / 2f
         val offY = (h * scale - previewH) / 2f
         val margin = (right - left) * 0.06f
-        val l = (((left - margin) + offX) / scale).roundToInt().coerceIn(0, picture.width - 1)
-        val t = (((top - margin) + offY) / scale).roundToInt().coerceIn(0, picture.height - 1)
-        val r = (((right + margin) + offX) / scale).roundToInt().coerceIn(l + 1, picture.width)
-        val b = (((bottom + margin) + offY) / scale).roundToInt().coerceIn(t + 1, picture.height)
-        val cut = Bitmap.createBitmap(picture, l, t, r - l, b - t)
+        val l = (((left - margin) + offX) / scale).roundToInt().coerceIn(0, upW - 1)
+        val t = (((top - margin) + offY) / scale).roundToInt().coerceIn(0, upH - 1)
+        val r = (((right + margin) + offX) / scale).roundToInt().coerceIn(l + 1, upW)
+        val b = (((bottom + margin) + offY) / scale).roundToInt().coerceIn(t + 1, upH)
+        // The same box in the sideways picture: x0, y0, x1, y1.
+        val (x0, y0, x1, y1) = when (turn) {
+            90 -> listOf(t, rawH - r, b, rawH - l)
+            180 -> listOf(rawW - r, rawH - b, rawW - l, rawH - t)
+            270 -> listOf(rawW - b, l, rawW - t, r)
+            else -> listOf(l, t, r, b)
+        }
         // Big enough for the small print, small enough to read quickly.
         val maxH = 1400
-        return if (cut.height <= maxH) cut else Bitmap.createScaledBitmap(cut, (cut.width * maxH / cut.height).coerceAtLeast(1), maxH, true)
+        val shrink = if (b - t > maxH) maxH.toFloat() / (b - t) else 1f
+        val m = Matrix().apply {
+            if (turn != 0) postRotate(turn.toFloat())
+            if (shrink < 1f) postScale(shrink, shrink)
+        }
+        val cut = Bitmap.createBitmap(picture, x0, y0, x1 - x0, y1 - y0, m, true)
+        // The camera's picture is filled again for the next look, so never hand it on itself.
+        return if (cut === picture) picture.copy(picture.config ?: Bitmap.Config.ARGB_8888, false) else cut
     }
 }
 
@@ -374,6 +398,8 @@ fun LiveScanRoute(
             AndroidView(
                 factory = { ctx ->
                     PreviewView(ctx).apply {
+                        // Draws like a normal view, so it slides smoothly with the screen.
+                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                         scaleType = PreviewView.ScaleType.FILL_CENTER
                         this.controller = controller
                     }
@@ -421,8 +447,13 @@ internal fun rememberCardCamera(): CardCamera {
             setImageAnalysisOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
         }
     }
-    DisposableEffect(lifecycleOwner) {
+    // The camera starts once the screen has finished sliding in (the screen is
+    // only "resumed" then), so starting it doesn't make the slide stutter.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
         controller.bindToLifecycle(lifecycleOwner)
+    }
+    DisposableEffect(lifecycleOwner) {
         onDispose { controller.unbind() }
     }
 
@@ -440,18 +471,23 @@ internal fun rememberCardCamera(): CardCamera {
     DisposableEffect(Unit) {
         val executor = Executors.newSingleThreadExecutor()
         var last = 0L
+        // One picture, filled again for each look, instead of a new big one every time.
+        var reuse: Bitmap? = null
         controller.setImageAnalysisAnalyzer(executor) { proxy ->
             try {
                 val now = SystemClock.elapsedRealtime()
                 val box = crop.get()
                 if (box != null && !busy.get() && now - last >= LOOK_EVERY_MS) {
                     last = now
-                    val full = proxy.toBitmap()
-                    val turn = proxy.imageInfo.rotationDegrees
-                    val upright = if (turn == 0) full else {
-                        Bitmap.createBitmap(full, 0, 0, full.width, full.height, Matrix().apply { postRotate(turn.toFloat()) }, true)
-                    }
-                    box.cut(upright)?.let { picture ->
+                    val plane = proxy.planes.firstOrNull()
+                    val full = if (plane != null && plane.pixelStride == 4 && plane.rowStride == proxy.width * 4) {
+                        val b = reuse?.takeIf { it.width == proxy.width && it.height == proxy.height }
+                            ?: Bitmap.createBitmap(proxy.width, proxy.height, Bitmap.Config.ARGB_8888).also { reuse = it }
+                        plane.buffer.rewind()
+                        b.copyPixelsFromBuffer(plane.buffer)
+                        b
+                    } else proxy.toBitmap()
+                    box.cut(full, proxy.imageInfo.rotationDegrees)?.let { picture ->
                         busy.set(true)
                         frames.trySend(picture)
                     }
