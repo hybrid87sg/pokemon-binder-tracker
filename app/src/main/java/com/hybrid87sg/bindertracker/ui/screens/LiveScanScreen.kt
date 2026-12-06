@@ -1,6 +1,19 @@
 package com.hybrid87sg.bindertracker.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.snapshotFlow
+import android.media.MediaActionSound
+import com.hybrid87sg.bindertracker.scan.DetailMatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.graphics.Matrix
 import android.os.SystemClock
 import android.util.Size
@@ -97,8 +110,6 @@ private val LockGreen = Color(0xFF8CF0C8)
 private val WaitGold = Color(0xFFFFD36E)
 private val FailRed = Color(0xFFFFB4AB)
 
-// How long a card can be in view, without a sure match, before search opens.
-internal const val SEARCH_AFTER_MS = 4_000L
 // Scanning a missing card: how many failed tries before we suggest searching for it.
 const val MISSING_SCAN_TRIES = 5
 // How often the camera picture is read (at most).
@@ -181,15 +192,14 @@ private data class CropBox(val previewW: Float, val previewH: Float, val left: F
 }
 
 /**
- * Scans one card without taking a photo: the camera reads the card a few
- * times a second. Checks, in order, stopping at the first that's sure:
+ * Scans one card: when the card is in the frame the camera snaps one photo
+ * (see [CardCamera.snap]) and reads it. Checks, in order, stopping at the first that's sure:
  * 1. the card number and set size (e.g. 025/198),
  * 2. the name,
  * 3. the moves (to tell apart cards with the same name),
  * 4. the artwork (once, only when the others couldn't decide).
- * A card must match on two looks in a row, so a half-read number never
- * fills a pocket. If nothing is sure after a few seconds, search opens with
- * the name already typed in.
+ * A card found by its number alone (name unreadable) needs a second photo
+ * that agrees. If nothing is sure, search opens with the name already typed in.
  */
 @Composable
 fun LiveScanRoute(
@@ -208,8 +218,6 @@ fun LiveScanRoute(
     val camera = rememberCardCamera()
     val controller = camera.controller
     val textReader = camera.textReader
-    val frames = camera.frames
-    val busy = camera.busy
     var previewBounds by camera::previewBounds
     var guideBounds by camera::guideBounds
 
@@ -227,31 +235,35 @@ fun LiveScanRoute(
     val currentAutoNext by rememberUpdatedState(autoNext)
 
     LaunchedEffect(Unit) {
-        var firstSeen = 0L
-        var lastSureId: String? = null
-        var lastUnsureName: String? = null
-        var artworkTried = false
         var needGap = false
-        var lastPlacedId: String? = null
+        var lastName: String? = null
+        var misses = 0
+        // A card found by its number alone (name unreadable) must be found the same way on a second photo.
+        var numberOnlyId: String? = null
         val placed = mutableSetOf<Int>()
 
-        fun reset() {
-            firstSeen = 0L; lastSureId = null; lastUnsureName = null; artworkTried = false
-            ladder = Ladder(); locked = false
-        }
-
         // Missing card: this try didn't work. Count it, and after 5 stop and suggest searching.
-        fun failedTry(picture: Bitmap) {
+        suspend fun failedTry(picture: Bitmap) {
             fails += 1
             lastPicture = picture
-            reset()
+            locked = false
             if (fails >= MISSING_SCAN_TRIES) {
                 giveUp = true
                 status = "Couldn't match this card"
             } else {
                 status = "Couldn't match it. Try again ($fails of $MISSING_SCAN_TRIES)" +
                     if (fails == 1) ". Move closer, or tilt it away from the light." else ". Take it out of a shiny sleeve if you can."
+                // Time to read the tip and move the card before the next photo.
+                delay(1_500)
             }
+        }
+
+        // The photo couldn't be read: snap again straight away.
+        fun missed() {
+            misses++
+            ladder = Ladder()
+            locked = false
+            status = if (misses >= 3) "Can't read this card. Move closer, or tilt it away from the light." else "A bit blurry, snapping again"
         }
 
         // Puts the card in the pocket. Returns true when the screen is finished.
@@ -259,7 +271,6 @@ fun LiveScanRoute(
             locked = true
             actions.place(position, card, picture)
             placed += position
-            lastPlacedId = card.id
             added = "Added ${card.name} to pocket ${position + 1}"
             status = "Got it"
             val next = if (currentAutoNext) nextPocketToScan(currentPockets, position, placed) else null
@@ -271,75 +282,67 @@ fun LiveScanRoute(
             }
             position = next
             needGap = true
-            reset()
+            ladder = Ladder()
+            locked = false
             status = "Now pocket ${next + 1}. Take the card away and show the next one."
             return false
         }
 
-        for (picture in frames) {
-            val read = runCatching { PageReader.readCard(textReader, picture) }.getOrNull()
-            if (read == null) { busy.set(false); continue }
+        while (true) {
             // Waiting for "Search for it" or "Keep scanning".
-            if (giveUp) { busy.set(false); continue }
-            val check = runCatching { actions.check(read) }.getOrDefault(LiveCheck.NoCard)
-            val now = SystemClock.elapsedRealtime()
-
+            if (giveUp) snapshotFlow { giveUp }.first { !it }
             // After a card is added, wait for it to be taken away (or a different card).
             if (needGap) {
-                val different = check is LiveCheck.Sure && check.card.id != lastPlacedId
-                if (check is LiveCheck.NoCard || different) needGap = false
-                if (needGap) { busy.set(false); continue }
+                camera.awaitGone(lastName)
+                needGap = false
+                status = "Hold the card inside the frame"
             }
-
+            val shot = camera.snap()
+            val picture = shot.picture
+            status = "Got it. You can move the card"
+            ladder = Ladder(number = StepRow(StepState.Checking, ""))
+            val read = shot.read ?: runCatching { PageReader.readCard(textReader, picture) }.getOrNull()
+            if (read == null || (read.name == null && read.number == null)) { missed(); continue }
+            val check = runCatching { actions.check(read) }.getOrDefault(LiveCheck.NoCard)
+            lastName = read.name
+            ladder = ladderFor(read, check)
             when (check) {
-                is LiveCheck.NoCard -> {
-                    reset()
-                    status = "Hold the card inside the frame"
-                }
+                is LiveCheck.NoCard -> missed()
                 is LiveCheck.Sure -> {
-                    if (firstSeen == 0L) firstSeen = now
-                    ladder = ladderFor(read, check)
-                    if (check.card.id == lastSureId) {
-                        if (place(check.card, picture)) break
-                    } else {
-                        lastSureId = check.card.id
-                        status = "Found ${check.card.name}. Hold still…"
+                    if (check.step == LiveStep.Number && read.name == null && check.card.id != numberOnlyId) {
+                        numberOnlyId = check.card.id
+                        missed()
+                        continue
                     }
+                    misses = 0
+                    numberOnlyId = null
+                    lastName = check.card.name
+                    if (place(check.card, picture)) break
                 }
                 is LiveCheck.Unsure -> {
-                    if (firstSeen == 0L) firstSeen = now
-                    lastSureId = null
-                    val steady = check.name != null && check.name == lastUnsureName
-                    lastUnsureName = check.name
-                    ladder = ladderFor(read, check, artwork = if (artworkTried) StepRow(StepState.NotFound, "no sure match") else StepRow())
+                    status = if (picturesListReady) "Comparing the artwork…" else "Getting the card pictures list (one time)…"
+                    ladder = ladder.copy(artwork = StepRow(StepState.Checking, ""))
+                    val card = if (check.name != null || check.shortlist.isNotEmpty()) {
+                        runCatching { actions.artwork(read, picture, check.shortlist) }.getOrNull()
+                    } else null
+                    if (card != null) {
+                        misses = 0
+                        ladder = ladder.copy(artwork = StepRow(StepState.Found, "1 clear match"))
+                        lastName = card.name
+                        if (place(card, picture)) break
+                        continue
+                    }
+                    ladder = ladder.copy(artwork = StepRow(StepState.NotFound, "no sure match"))
                     when {
-                        steady && !artworkTried -> {
-                            artworkTried = true
-                            ladder = ladder.copy(artwork = StepRow(StepState.Checking, ""))
-                            status = if (picturesListReady) "Comparing the artwork…" else "Getting the card pictures list (one time)…"
-                            val card = runCatching { actions.artwork(read, picture, check.shortlist) }.getOrNull()
-                            if (card != null) {
-                                ladder = ladder.copy(artwork = StepRow(StepState.Found, "1 clear match"))
-                                if (place(card, picture)) break
-                            } else {
-                                ladder = ladder.copy(artwork = StepRow(StepState.NotFound, "no sure match"))
-                                status = "Still not sure…"
-                            }
+                        wantedName != null -> failedTry(picture)
+                        check.name != null -> {
+                            actions.unsure(position, check.name, picture, check.shortlist)
+                            break
                         }
-                        artworkTried && check.name != null && now - firstSeen >= SEARCH_AFTER_MS -> {
-                            if (wantedName != null) failedTry(picture) else {
-                                actions.unsure(position, check.name, picture, check.shortlist)
-                                break
-                            }
-                        }
-                        check.name == null && now - firstSeen >= SEARCH_AFTER_MS ->
-                            if (wantedName != null) failedTry(picture)
-                            else status = "Can't read this card. Move closer, or tilt it away from the light."
-                        else -> status = "Reading…"
+                        else -> missed()
                     }
                 }
             }
-            busy.set(false)
         }
     }
 
@@ -375,7 +378,7 @@ fun LiveScanRoute(
         position = position,
         ladder = ladder,
         status = status,
-        locked = locked,
+        locked = locked || camera.cardInFrame,
         added = added,
         autoNext = autoNext,
         onAutoNextChange = onAutoNextChange,
@@ -394,6 +397,8 @@ fun LiveScanRoute(
         },
         onPreviewPositioned = { previewBounds = it },
         onGuidePositioned = { guideBounds = it },
+        onSnap = { camera.snapNow.set(true) },
+        overlay = { SnapOverlay(camera) },
         cameraPreview = { modifier ->
             AndroidView(
                 factory = { ctx ->
@@ -421,6 +426,143 @@ internal class CardCamera(
     // Where the preview and the frame are on screen, to cut the frame out of each picture.
     var previewBounds by mutableStateOf<Rect?>(null)
     var guideBounds by mutableStateOf<Rect?>(null)
+    // A whole card is inside the frame right now (the corners go green).
+    var cardInFrame by mutableStateOf(false)
+    // The photo that was snapped, shown small in the corner while it's read.
+    var snapped by mutableStateOf<Bitmap?>(null)
+    // Goes up by one for each snap, to flash the screen.
+    var snaps by mutableIntStateOf(0)
+    // The shutter button was tapped: snap the next look straight away.
+    val snapNow = AtomicBoolean(false)
+}
+
+/** A photo snapped for reading, and what was already read on it (if anything). */
+internal class Snap(val picture: Bitmap, val read: ReadCard?)
+
+// While a whole card is in the frame, the sharper of this many looks (~0.2 s apart) is snapped.
+private const val SNAP_AFTER_LOOKS = 2
+// With no card outline (a card in a sleeve or a binder pocket), the writing is read every this many looks.
+private const val READ_EVERY = 2
+
+/** Takes the next picture from the camera, then lets it send another. */
+private suspend fun CardCamera.nextLook(): Bitmap {
+    val picture = frames.receive()
+    busy.set(false)
+    return picture
+}
+
+/**
+ * "Snap once" (Ril, 2026-12-06): waits for a card and picks one photo of it,
+ * so nobody has to hold the card still while it's read. While the whole card
+ * is inside the frame, the sharper of two looks is snapped. A card whose
+ * outline can't be seen (in a sleeve or a binder pocket) is snapped as soon
+ * as its writing can be read. The shutter button snaps the next look.
+ */
+internal suspend fun CardCamera.snap(): Snap {
+    snapped = null
+    // A picture left waiting from before is old: start from a fresh one.
+    frames.tryReceive()
+    busy.set(false)
+    var best: Bitmap? = null
+    var bestSharp = -1.0
+    var seen = 0
+    var looks = 0
+    while (true) {
+        val picture = nextLook()
+        if (snapNow.getAndSet(false)) return taken(Snap(picture, null))
+        val look = withContext(Dispatchers.Default) { DetailMatcher.look(picture) }
+        if (look.card) {
+            cardInFrame = true
+            seen++
+            if (look.sharpness > bestSharp) { best = picture; bestSharp = look.sharpness }
+            if (seen >= SNAP_AFTER_LOOKS) return taken(Snap(best ?: picture, null))
+        } else {
+            cardInFrame = false
+            seen = 0; best = null; bestSharp = -1.0
+            looks++
+            if (looks % READ_EVERY == 0) {
+                val read = runCatching { PageReader.readCard(textReader, picture) }.getOrNull()
+                if (read != null && (read.name != null || read.number != null)) return taken(Snap(picture, read))
+            }
+        }
+    }
+}
+
+private fun CardCamera.taken(shot: Snap): Snap {
+    cardInFrame = false
+    snapped = shot.picture
+    snaps += 1
+    return shot
+}
+
+/**
+ * Waits until the card that was just read ([name]) is taken away: nothing
+ * readable in the frame, or a different card.
+ */
+internal suspend fun CardCamera.awaitGone(name: String?) {
+    while (true) {
+        val picture = nextLook()
+        if (snapNow.get()) return
+        val read = runCatching { PageReader.readCard(textReader, picture) }.getOrNull() ?: continue
+        if (read.name == null && read.number == null) return
+        if (name != null && read.name != null && !read.name.equals(name, ignoreCase = true)) return
+    }
+}
+
+/** The flash, the click, and the snapped photo parked in the top corner while it's read. */
+@Composable
+internal fun BoxScope.SnapOverlay(camera: CardCamera) {
+    val flash = remember { Animatable(0f) }
+    val sound = remember { runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull() }
+    DisposableEffect(Unit) { onDispose { sound?.release() } }
+    LaunchedEffect(camera.snaps) {
+        if (camera.snaps > 0) {
+            runCatching { sound?.play(MediaActionSound.SHUTTER_CLICK) }
+            flash.snapTo(0.8f)
+            flash.animateTo(0f, tween(350))
+        }
+    }
+    Box(Modifier.matchParentSize().graphicsLayer { alpha = flash.value }.background(Color.White))
+    val photo = camera.snapped
+    androidx.compose.animation.AnimatedVisibility(
+        visible = photo != null,
+        enter = androidx.compose.animation.scaleIn(initialScale = 2.2f) + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.fadeOut(),
+        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 68.dp, end = 16.dp),
+    ) {
+        val last = remember { arrayOfNulls<Bitmap>(1) }
+        photo?.let { last[0] = it }
+        last[0]?.let { b ->
+            val image = remember(b) { b.asImageBitmap() }
+            androidx.compose.foundation.Image(
+                image,
+                contentDescription = "The photo being read",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.width(64.dp).aspectRatio(63f / 88f)
+                    .shadow(10.dp, RoundedCornerShape(8.dp))
+                    .border(2.dp, Color.White, RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp)),
+            )
+        }
+    }
+}
+
+/** The shutter: snaps the photo now, for cards the camera doesn't snap by itself. */
+@Composable
+internal fun SnapButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(64.dp).clip(CircleShape)
+                .border(4.dp, Color.White, CircleShape)
+                .background(Color.White.copy(alpha = 0.18f))
+                .clickable(onClickLabel = "Take the photo now", role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+                .semantics { contentDescription = "Take the photo now" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(46.dp).background(Color.White, CircleShape))
+        }
+        Text("or tap to snap", color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+    }
 }
 
 /** Starts the camera for live card reading (used by pocket scanning and the Scan tab). */
@@ -591,6 +733,9 @@ fun LiveScanScreen(
     wantedName: String? = null,
     onSearchWanted: () -> Unit = {},
     onKeepScanning: () -> Unit = {},
+    // The shutter button (null = none), and the snap flash + photo drawn over everything.
+    onSnap: (() -> Unit)? = null,
+    overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize().background(CamDark)) {
         cameraPreview(Modifier.fillMaxSize().onGloballyPositioned { onPreviewPositioned(it.boundsInRoot()) })
@@ -638,6 +783,7 @@ fun LiveScanScreen(
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
+            if (onSnap != null && !giveUp) SnapButton(onSnap, Modifier.fillMaxWidth().padding(bottom = 10.dp))
             // Missing card: one dot per try, red once it has failed.
             if (tries != null) {
                 Row(
@@ -693,6 +839,7 @@ fun LiveScanScreen(
               }
             }
         }
+        overlay()
     }
 }
 

@@ -1,7 +1,6 @@
 package com.hybrid87sg.bindertracker.ui.screens
 
 import android.graphics.Bitmap
-import android.os.SystemClock
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -45,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -71,6 +71,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.hybrid87sg.bindertracker.data.Card
 import com.hybrid87sg.bindertracker.data.ScanFiling
 import com.hybrid87sg.bindertracker.scan.LiveCheck
+import com.hybrid87sg.bindertracker.scan.LiveStep
 import com.hybrid87sg.bindertracker.scan.PageReader
 import com.hybrid87sg.bindertracker.scan.ReadCard
 import com.hybrid87sg.bindertracker.ui.components.CardImage
@@ -81,13 +82,14 @@ import com.hybrid87sg.bindertracker.ui.components.TonalButton
 import com.hybrid87sg.bindertracker.ui.components.colorFromHex
 import com.hybrid87sg.bindertracker.ui.theme.AppColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val ScanDark = Color(0xFF121211)
 private val ScanLight = Color(0xFFF6F4EF)
 private val ScanGreen = Color(0xFF8CF0C8)
 
-private const val IDLE = "Hold any card inside the frame"
+private const val IDLE = "Show any card inside the frame. It takes the photo by itself."
 
 /** What the Scan tab shows over the camera after a scan. */
 private sealed interface ScanSheet {
@@ -130,7 +132,7 @@ fun ScanTabRoute(
     var toast by remember { mutableStateOf<ScanFiling.Filed?>(null) }
     // After a card is dealt with, wait for it to be taken away (or a different card) before reading again.
     var waitGap by remember { mutableStateOf(false) }
-    var lastHandledId by remember { mutableStateOf<String?>(null) }
+    var lastHandledName by remember { mutableStateOf<String?>(null) }
 
     val currentOptions by rememberUpdatedState(options)
     val currentQuick by rememberUpdatedState(quick)
@@ -140,7 +142,6 @@ fun ScanTabRoute(
 
     fun finish(cardId: String?) {
         sheet = null
-        lastHandledId = cardId
         waitGap = true
         locked = false
         status = "Take the card away and show the next one"
@@ -153,6 +154,7 @@ fun ScanTabRoute(
     }
 
     fun decide(card: Card, picture: Bitmap?) {
+        lastHandledName = card.name
         locked = true
         working = true
         status = "Found ${card.name}"
@@ -183,86 +185,73 @@ fun ScanTabRoute(
         }
     }
 
-    // Reads the camera a few times a second, like pocket scanning (see LiveScanRoute).
+    // Snap once (see CardCamera.snap): when a card is in the frame, one photo is
+    // taken and read, so the card doesn't need holding still. Same as pocket scanning.
     LaunchedEffect(Unit) {
-        var firstSeen = 0L
-        var lastSureId: String? = null
-        var lastUnsureName: String? = null
-        var artworkTried = false
+        var misses = 0
+        // A card found by its number alone (name unreadable) must be found the same way on a second photo.
+        var numberOnlyId: String? = null
 
-        fun reset() {
-            firstSeen = 0L; lastSureId = null; lastUnsureName = null; artworkTried = false
+        fun missed() {
+            misses++
             locked = false
+            status = if (misses >= 3) "Can't read this card. Move closer, or tilt it away from the light." else "A bit blurry, snapping again"
         }
 
-        for (picture in camera.frames) {
-            if (sheet != null || working) { camera.busy.set(false); continue }
-            val read = runCatching { PageReader.readCard(camera.textReader, picture) }.getOrNull()
-            if (read == null) { camera.busy.set(false); continue }
-            val result = runCatching { currentCheck(read) }.getOrDefault(LiveCheck.NoCard)
-            val now = SystemClock.elapsedRealtime()
-
+        while (true) {
+            // Wait while the binder choice is open or a card is being filed.
+            snapshotFlow { sheet == null && !working }.first { it }
             if (waitGap) {
-                val different = result is LiveCheck.Sure && result.card.id != lastHandledId
-                if (result is LiveCheck.NoCard || different) {
-                    waitGap = false
-                    reset()
-                    status = IDLE
-                }
-                if (waitGap) { camera.busy.set(false); continue }
+                camera.awaitGone(lastHandledName)
+                waitGap = false
+                status = IDLE
             }
-
-            when (result) {
-                is LiveCheck.NoCard -> {
-                    reset()
-                    status = IDLE
-                }
+            val shot = camera.snap()
+            // A card was chosen from the list (or a sheet opened) while waiting: start again.
+            if (sheet != null || working || waitGap) continue
+            val picture = shot.picture
+            status = "Got it. You can move the card"
+            val read = shot.read ?: runCatching { PageReader.readCard(camera.textReader, picture) }.getOrNull()
+            if (read == null || (read.name == null && read.number == null)) { missed(); continue }
+            when (val result = runCatching { currentCheck(read) }.getOrDefault(LiveCheck.NoCard)) {
+                is LiveCheck.NoCard -> missed()
                 is LiveCheck.Sure -> {
-                    if (firstSeen == 0L) firstSeen = now
-                    if (result.card.id == lastSureId) {
-                        reset()
-                        decide(result.card, picture)
-                    } else {
-                        lastSureId = result.card.id
-                        locked = true
-                        status = "Found ${result.card.name}. Hold still…"
+                    if (result.step == LiveStep.Number && read.name == null && result.card.id != numberOnlyId) {
+                        numberOnlyId = result.card.id
+                        missed()
+                        continue
                     }
+                    misses = 0
+                    numberOnlyId = null
+                    decide(result.card, picture)
                 }
                 is LiveCheck.Unsure -> {
-                    if (firstSeen == 0L) firstSeen = now
-                    lastSureId = null
-                    locked = false
-                    val steady = result.name != null && result.name == lastUnsureName
-                    lastUnsureName = result.name
+                    status = if (picturesListReady) "Comparing the artwork…" else "Getting the card pictures list (one time)…"
+                    val card = if (result.name != null || result.shortlist.isNotEmpty()) {
+                        runCatching { currentArtwork(read, picture, result.shortlist) }.getOrNull()
+                    } else null
                     when {
-                        steady && !artworkTried -> {
-                            artworkTried = true
-                            status = if (picturesListReady) "Comparing the artwork…" else "Getting the card pictures list (one time)…"
-                            val card = runCatching { currentArtwork(read, picture, result.shortlist) }.getOrNull()
-                            if (card != null) {
-                                reset()
-                                decide(card, picture)
-                            } else {
-                                status = "Still not sure…"
-                            }
+                        card != null -> {
+                            misses = 0
+                            decide(card, picture)
                         }
-                        artworkTried && result.name != null && now - firstSeen >= SEARCH_AFTER_MS -> {
-                            reset()
+                        result.name != null -> {
+                            misses = 0
+                            status = "Not sure which card"
+                            locked = false
+                            lastHandledName = result.name
                             sheet = ScanSheet.Unsure(result.name, result.shortlist.take(6), picture)
                         }
-                        result.name == null && now - firstSeen >= SEARCH_AFTER_MS ->
-                            status = "Can't read this card. Move closer, or tilt it away from the light."
-                        else -> status = "Reading…"
+                        else -> missed()
                     }
                 }
             }
-            camera.busy.set(false)
         }
     }
 
     ScanTabScreen(
         status = status,
-        locked = locked,
+        locked = locked || camera.cardInFrame,
         filed = filed,
         quick = quick,
         onQuickChange = onQuickChange,
@@ -274,6 +263,8 @@ fun ScanTabRoute(
         onTrayTap = { f -> onShowWhere(f.pageId, f.position) },
         onPreviewPositioned = { camera.previewBounds = it },
         onGuidePositioned = { camera.guideBounds = it },
+        onSnap = { camera.snapNow.set(true) },
+        overlay = { SnapOverlay(camera) },
         cameraPreview = { modifier ->
             AndroidView(
                 factory = { ctx ->
@@ -336,6 +327,9 @@ fun ScanTabScreen(
     onPreviewPositioned: (androidx.compose.ui.geometry.Rect) -> Unit,
     onGuidePositioned: (androidx.compose.ui.geometry.Rect) -> Unit,
     cameraPreview: @Composable (Modifier) -> Unit,
+    // The shutter button (null = none), and the snap flash + photo drawn over everything.
+    onSnap: (() -> Unit)? = null,
+    overlay: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize().background(ScanDark)) {
         cameraPreview(Modifier.fillMaxSize().onGloballyPositioned { onPreviewPositioned(it.boundsInRoot()) })
@@ -383,6 +377,7 @@ fun ScanTabScreen(
                 )
             }
 
+            if (onSnap != null) SnapButton(onSnap, Modifier.fillMaxWidth().padding(bottom = 10.dp))
             Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Tray(filed, onTrayTap)
             }
@@ -416,6 +411,7 @@ fun ScanTabScreen(
                 }
             }
         }
+        overlay()
     }
 }
 
