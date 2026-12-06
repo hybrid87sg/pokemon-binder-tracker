@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
             BinderTrackerTheme(dark = dark) {
                 Box(Modifier.fillMaxSize()) {
                     App(
-                        activity = this, joinCode = joinCode, onJoinCodeUsed = { joinCode = null },
+                        activity = this@MainActivity, joinCode = joinCode, onJoinCodeUsed = { joinCode = null },
                         installRequested = installRequested, onInstallHandled = { installRequested = false },
                     )
                     if (showLoading) {
