@@ -94,6 +94,42 @@ object ColorMath {
         return (0xFF000000.toInt()) or full.toInt(16)
     }
 
+    // ------------------------------------------------ spine colour on the three rings
+
+    /** How light a spine is with the inner ring on Auto (a rich, binder-like colour). */
+    private const val SPINE_AUTO_LIGHTNESS = 38f
+    private const val SPINE_DARKEST = 6f
+    private const val SPINE_MAX_SATURATION = 90f
+
+    /**
+     * A spine colour from the three rings: [hue] (middle ring), [strength] Plain to
+     * Vivid (outer ring) and [brightness] (inner ring): 0 near-black, 0.5 Auto, 1 white.
+     */
+    fun spineColour(hue: Float, strength: Float, brightness: Float): Int {
+        val b = brightness.coerceIn(0f, 1f)
+        val l = if (b <= 0.5f) SPINE_DARKEST + (b / 0.5f) * (SPINE_AUTO_LIGHTNESS - SPINE_DARKEST)
+        else SPINE_AUTO_LIGHTNESS + ((b - 0.5f) / 0.5f) * (100f - SPINE_AUTO_LIGHTNESS)
+        return com.hybrid87sg.bindertracker.ui.theme.AppColourMath.hsl(hue, strength.coerceIn(0f, 1f) * SPINE_MAX_SATURATION, l)
+    }
+
+    /** The reverse of [spineColour]: where a colour sits on the rings, as (hue, strength, brightness). */
+    fun spineRings(color: Int): Triple<Float, Float, Float> {
+        val r = red(color) / 255f
+        val g = green(color) / 255f
+        val b = blue(color) / 255f
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        val l = (max + min) / 2f
+        val d = max - min
+        val sat = if (d == 0f) 0f else d / (1f - abs(2f * l - 1f))
+        val hue = argbToHsv(color).first
+        val lp = l * 100f
+        val brightness = if (lp <= SPINE_AUTO_LIGHTNESS) 0.5f * ((lp - SPINE_DARKEST) / (SPINE_AUTO_LIGHTNESS - SPINE_DARKEST)).coerceIn(0f, 1f)
+        else 0.5f + 0.5f * ((lp - SPINE_AUTO_LIGHTNESS) / (100f - SPINE_AUTO_LIGHTNESS)).coerceIn(0f, 1f)
+        val strength = (sat * 100f / SPINE_MAX_SATURATION).coerceIn(0f, 1f)
+        return Triple(hue, (strength * 100f).roundToInt() / 100f, (brightness * 100f).roundToInt() / 100f)
+    }
+
     /** True for light colours, where white writing would be hard to read. */
     fun isLight(color: Int): Boolean {
         // Standard "perceived brightness" weights: eyes see green as brightest.

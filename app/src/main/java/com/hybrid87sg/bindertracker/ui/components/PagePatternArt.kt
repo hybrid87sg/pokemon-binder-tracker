@@ -17,7 +17,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.hybrid87sg.bindertracker.ui.theme.AppColourMath
@@ -102,6 +104,9 @@ fun DrawScope.drawPagePattern(
 ) {
     val page = p.pageColor()
     drawRect(page)
+    // A light ball on a light page would vanish: draw it in a soft dark grey instead.
+    @Suppress("NAME_SHADOWING")
+    val ball = if (AppColourMath.contrast(ball.toArgb(), page.toArgb()) < 1.6) lerp(page, Color.Black, 0.35f) else ball
     val r = p.size.dp.toPx() / 2f
     val red = p.ball == BallColour.RedWhite
     val a = p.strength.coerceIn(0f, 1f)
