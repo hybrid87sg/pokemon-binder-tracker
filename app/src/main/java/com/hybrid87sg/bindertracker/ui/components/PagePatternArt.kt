@@ -49,6 +49,8 @@ fun PagePattern.onPage(): OnPage {
 /** The ball colour for "App colour": your main app colour, made light and clear enough to show on a dark page. */
 fun appBallColour(): Color {
     val main = AppColourSetting.colours?.firstOrNull() ?: AppColourMath.CLASSIC
+    // App colour set to White: white balls.
+    if (main.white) return Color(PagePatternMath.ballColour(ColourChoice(main.hue, 0f)))
     return Color(PagePatternMath.ballColour(ColourChoice(main.hue, max(main.strength, 0.6f))))
 }
 

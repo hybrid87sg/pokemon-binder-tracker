@@ -84,4 +84,30 @@ class AppColourMathTest {
         assertEquals(5, AppColourMath.resample(listOf(1, 2, 3)).size)
         assertEquals(5, AppColourMath.resample(listOf(0xFF000000.toInt())).size)
     }
+
+    @Test
+    fun whiteIsPlainAndReadable() {
+        for (dark in listOf(false, true)) {
+            for (b in listOf(0f, 0.5f, 1f)) {
+                val c = AppColourMath.build(listOf(ColourChoice(248f, 0f, b, white = true)), dark)
+                val where = "white, brightness $b, dark $dark"
+                assertTrue("white on button: $where", AppColourMath.contrast(white, c.accent) >= 4.5)
+                assertTrue("ink on surface: $where", AppColourMath.contrast(c.ink, c.surface) >= 4.5)
+                for (stop in c.background) {
+                    assertTrue("ink on background: $where", AppColourMath.contrast(c.ink, stop) >= 4.5)
+                    // No colour at all: red, green and blue are the same.
+                    val r = (stop shr 16) and 0xFF; val g = (stop shr 8) and 0xFF; val bl = stop and 0xFF
+                    assertTrue("grey background: $where", r == g && g == bl)
+                }
+            }
+        }
+        // At Auto in light mode the top of the background is pure white.
+        assertEquals(white, AppColourMath.build(listOf(ColourChoice(248f, 0f, white = true)), false).background.first())
+    }
+
+    @Test
+    fun whiteIsSavedAndReadBack() {
+        val picks = listOf(ColourChoice(248f, 0f, 0.5f, white = true), ColourChoice(214f, 0.6f))
+        assertEquals(picks, AppColourMath.decode(AppColourMath.encode(picks)))
+    }
 }
