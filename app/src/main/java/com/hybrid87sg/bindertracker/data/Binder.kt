@@ -66,19 +66,21 @@ data class Binder(
     }
 }
 
-/** The three binder sizes the app offers (checklist item #35). */
-enum class BinderSize(val columns: Int, val rows: Int) {
-    TwoByTwo(2, 2),
-    ThreeByThree(3, 3),
-    ThreeByFour(3, 4);
-
+/**
+ * A binder's size: how many pockets across (columns) and down (rows) each page has.
+ * Any size from 1 × 1 to 4 × 4 can be picked with the − / + steppers.
+ */
+data class BinderSize(val columns: Int, val rows: Int) {
     val label: String get() = "$columns × $rows"
     val pockets: Int get() = columns * rows
 
     companion object {
-        /** The size matching a saved binder, or 3 × 3 if it's somehow none of these. */
-        fun of(columns: Int, rows: Int): BinderSize =
-            entries.firstOrNull { it.columns == columns && it.rows == rows } ?: ThreeByThree
+        const val MIN = 1
+        const val MAX = 4
+        val Default = BinderSize(3, 3)
+
+        /** The size of a saved binder, kept inside 1 to 4 each way. */
+        fun of(columns: Int, rows: Int): BinderSize = BinderSize(columns.coerceIn(MIN, MAX), rows.coerceIn(MIN, MAX))
     }
 }
 

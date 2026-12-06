@@ -19,7 +19,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.hybrid87sg.bindertracker.data.ExpansionOption
-import com.hybrid87sg.bindertracker.ui.components.CollectingSheet
+import com.hybrid87sg.bindertracker.ui.components.CollectingDropdown
 import com.hybrid87sg.bindertracker.ui.components.holoTopStripe
 import com.hybrid87sg.bindertracker.ui.theme.AppColors
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -182,7 +182,6 @@ fun EditBinderScreen(
     }
     val inlinePreview: @Composable () -> Unit = { preview(binder.columns, binder.rows, binder.colorHex) }
     var secret by rememberSaveable { mutableStateOf(binder.countSecretRares) }
-    var choosing by rememberSaveable { mutableStateOf(false) }
     BinderForm(
         title = "Edit binder",
         initialName = binder.name,
@@ -196,6 +195,7 @@ fun EditBinderScreen(
             onSave(name, colorHex, size, collecting, secret)
         },
         side = if (wide) preview else null,
+        coverPreview = { n, hex, h -> StraightCover(n, hex, picture, CoverPlacement(coverX, coverY, coverZoom), height = h) },
         sizeNote = { size -> SizeChangeNote(binder, size, pageCount, filledPositions) },
         extra = {
             CoverSection(
@@ -213,11 +213,11 @@ fun EditBinderScreen(
                 },
             )
             CollectingSection(
+                expansions = expansions,
                 names = collecting.map { id -> expansions.firstOrNull { it.id == id }?.name ?: id },
                 ids = collecting,
                 secret = secret,
-                onRemove = { id -> collecting = collecting - id },
-                onAdd = { choosing = true },
+                onChange = { collecting = it },
                 onSecret = { secret = it },
             )
             PagePatternSection(
@@ -243,25 +243,17 @@ fun EditBinderScreen(
             },
         )
     }
-    if (choosing) {
-        CollectingSheet(
-            expansions = expansions,
-            selected = collecting,
-            onDismiss = { choosing = false },
-            onDone = { collecting = it; choosing = false },
-        )
-    }
 }
 
 /** "Collecting": the expansions this binder follows, for the Missing cards page. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CollectingSection(
+    expansions: List<ExpansionOption>,
     names: List<String>,
     ids: List<String>,
     secret: Boolean,
-    onRemove: (String) -> Unit,
-    onAdd: () -> Unit,
+    onChange: (List<String>) -> Unit,
     onSecret: (Boolean) -> Unit,
 ) {
     val shape = RoundedCornerShape(16.dp)
@@ -277,24 +269,20 @@ private fun CollectingSection(
                 color = AppColors.Muted,
             )
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ids.zip(names).forEach { (id, name) ->
-                Surface(
-                    onClick = { onRemove(id) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = AppColors.Accent,
-                    modifier = Modifier.semantics { contentDescription = "$name, tap to remove" },
-                ) {
-                    Text("$name  ×", color = AppColors.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+        CollectingDropdown(expansions = expansions, selected = ids, onChange = onChange)
+        // The ticked expansions as small chips (tap one to untick it).
+        if (ids.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ids.zip(names).forEach { (id, name) ->
+                    Surface(
+                        onClick = { onChange(ids - id) },
+                        shape = RoundedCornerShape(50),
+                        color = AppColors.Surface2,
+                        modifier = Modifier.semantics { contentDescription = "$name, tap to untick" },
+                    ) {
+                        Text("$name  ×", style = MaterialTheme.typography.bodySmall, color = AppColors.Ink, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
                 }
-            }
-            Surface(
-                onClick = onAdd,
-                shape = RoundedCornerShape(16.dp),
-                color = AppColors.Surface,
-                border = BorderStroke(1.dp, AppColors.BorderStrong),
-            ) {
-                Text("+ Add expansion", color = AppColors.AccentText, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -378,7 +366,8 @@ private fun CoverSection(
         val canAdjust = owner && hasPicture && picture != null
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             StraightCover(
-                binder = binder,
+                name = binder.name,
+                colorHex = binder.colorHex,
                 picture = picture,
                 placement = placement,
                 modifier = if (canAdjust) {
@@ -433,16 +422,22 @@ private fun LockIcon(tint: Color) {
  * the left: exactly how the picture sits on the cover.
  */
 @Composable
-private fun StraightCover(binder: Binder, picture: ImageBitmap?, placement: CoverPlacement, modifier: Modifier = Modifier) {
+internal fun StraightCover(
+    name: String,
+    colorHex: String,
+    picture: ImageBitmap?,
+    placement: CoverPlacement,
+    modifier: Modifier = Modifier,
+    height: androidx.compose.ui.unit.Dp = 260.dp,
+) {
     val measurer = rememberTextMeasurer()
-    val color = colorFromHex(binder.colorHex)
-    val height = 260.dp
-    val spine = 22.dp
+    val color = colorFromHex(colorHex)
+    val spine = height * (22f / 260f)
     Box(modifier) {
         Canvas(
             Modifier
                 .size(spine + height * BinderTurn.COVER_RATIO, height)
-                .semantics { contentDescription = if (picture != null) "Cover of ${binder.name} with a picture" else "Cover of ${binder.name}" },
+                .semantics { contentDescription = if (picture != null) "Cover of $name with a picture" else "Cover of $name" },
         ) {
             val s = spine.toPx()
             // Spine edge: rounded on the outside, shaded like a curved back.
@@ -459,7 +454,7 @@ private fun StraightCover(binder: Binder, picture: ImageBitmap?, placement: Cove
             )
             drawRect(Color.Black.copy(alpha = 0.4f), topLeft = Offset(s - 1.dp.toPx(), 0f), size = Size(1.dp.toPx(), size.height))
             translate(left = s) {
-                drawCover(Size(size.width - s, size.height), CoverLook(color, binder.name, picture, placement), hingeOnLeft = true, measurer = measurer)
+                drawCover(Size(size.width - s, size.height), CoverLook(color, name, picture, placement), hingeOnLeft = true, measurer = measurer)
             }
         }
     }

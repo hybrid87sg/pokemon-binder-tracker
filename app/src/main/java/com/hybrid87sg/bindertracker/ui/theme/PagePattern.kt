@@ -77,11 +77,18 @@ object PagePatternMath {
         return AppColourMath.hsl(c.hue, s * 100f, l)
     }
 
-    /** A page colour: black at Plain, a deep colour at Vivid; brightness moves it lighter or darker (never pale). */
+    /**
+     * A page colour: black at Plain, a deep colour at Vivid. The inner ring goes
+     * darker below Auto, and lighter above it, all the way to white at the end
+     * (light pages: the balls and name tags switch to dark so they still show).
+     */
     fun pageColour(c: ColourChoice): Int {
         val s = c.strength.coerceIn(0f, 1f)
-        val l = (4f + 11f * s + (c.brightness - AUTO_BRIGHTNESS) * 70f).coerceIn(0f, 45f)
-        return AppColourMath.hsl(c.hue, s * 80f, l)
+        val base = 4f + 11f * s
+        val b = c.brightness.coerceIn(0f, 1f)
+        val l = if (b <= AUTO_BRIGHTNESS) (base + (b - AUTO_BRIGHTNESS) * 70f).coerceAtLeast(0f)
+        else base + ((b - AUTO_BRIGHTNESS) / (1f - AUTO_BRIGHTNESS)) * (100f - base)
+        return AppColourMath.hsl(c.hue, s * 80f, l.coerceIn(0f, 100f))
     }
 
     val BALL_GEMS = listOf(
@@ -98,12 +105,13 @@ object PagePatternMath {
     val PAGE_GEMS = listOf(
         PatternGem("Black", BallColour.Pick(ColourChoice(0f, 0f))),
         PatternGem("Navy", BallColour.Pick(ColourChoice(222f, 0.60f))),
-        PatternGem("Deep ocean", BallColour.Pick(ColourChoice(200f, 0.70f))),
         PatternGem("Forest", BallColour.Pick(ColourChoice(150f, 0.60f))),
         PatternGem("Plum", BallColour.Pick(ColourChoice(290f, 0.55f))),
         PatternGem("Ember", BallColour.Pick(ColourChoice(8f, 0.65f))),
-        PatternGem("Bronze", BallColour.Pick(ColourChoice(42f, 0.55f))),
-        PatternGem("Berry", BallColour.Pick(ColourChoice(330f, 0.60f))),
+        // Light pages.
+        PatternGem("Cream", BallColour.Pick(ColourChoice(42f, 0.45f, 0.95f))),
+        PatternGem("Pearl", BallColour.Pick(ColourChoice(230f, 0.12f, 0.93f))),
+        PatternGem("White", BallColour.Pick(ColourChoice(0f, 0f, 1f))),
     )
 
     /** The ring snaps onto a gem's colour when you drag within 5° of it. */
