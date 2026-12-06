@@ -1,6 +1,6 @@
-# Pokémon Binder Tracker
+# PokeBinder
 
-An Android app (Kotlin + Jetpack Compose) for tracking Pokémon cards kept in binders.
+PokeBinder (formerly Pokémon Binder Tracker) is an Android app (Kotlin + Jetpack Compose) for tracking Pokémon cards kept in binders.
 Each person signs in with Google and gets their own shelf of binders.
 
 ## What works so far

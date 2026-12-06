@@ -130,6 +130,10 @@ class MainActivity : ComponentActivity() {
     // Opened from the "Update ready to install" notification: install once the app is showing.
     private var installRequested by mutableStateOf(false)
 
+    // The PokeBinder loading screen shows once per fresh start, not when the
+    // phone is turned or unfolded.
+    private var showLoading by mutableStateOf(true)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readJoinLink(intent)
@@ -151,7 +155,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Remember the day this phone started saving when cards go in (Sort by: Date collected).
         com.hybrid87sg.bindertracker.ui.screens.SortPrefs(this).datesSince
-        if (savedInstanceState == null) { readJoinLink(intent); readInstallTap(intent) }
+        if (savedInstanceState == null) { readJoinLink(intent); readInstallTap(intent) } else showLoading = false
         // App updates and the card list download in the background (WorkManager).
         BackgroundDownloads.schedule(this)
         // Light or dark: read the saved choice and pick the colours before
@@ -168,10 +172,15 @@ class MainActivity : ComponentActivity() {
             // When the mode changes, flip the clock and battery icons too.
             LaunchedEffect(dark) { drawBehindSystemBars(dark) }
             BinderTrackerTheme(dark = dark) {
-                App(
-                    activity = this, joinCode = joinCode, onJoinCodeUsed = { joinCode = null },
-                    installRequested = installRequested, onInstallHandled = { installRequested = false },
-                )
+                Box(Modifier.fillMaxSize()) {
+                    App(
+                        activity = this, joinCode = joinCode, onJoinCodeUsed = { joinCode = null },
+                        installRequested = installRequested, onInstallHandled = { installRequested = false },
+                    )
+                    if (showLoading) {
+                        com.hybrid87sg.bindertracker.ui.components.PokeBinderLoading(onDone = { showLoading = false })
+                    }
+                }
             }
         }
     }

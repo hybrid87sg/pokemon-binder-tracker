@@ -38,7 +38,7 @@ fun RingCodeImage(code: String, binderColor: Color, modifier: Modifier = Modifie
         if (binderColor.luminance() > 0.1f) lerp(binderColor, Color.Black, 0.35f) else binderColor
     }
     val track = lerp(disc, Color.White, 0.16f)
-    val logo = painterResource(R.mipmap.ic_launcher_foreground)
+    val logo = painterResource(R.drawable.pokebinder_logo_round)
 
     Canvas(modifier.semantics { contentDescription = "Binder code to join this binder" }) {
         val unit = size.minDimension / 2 / RingCode.HALO_RADIUS
@@ -94,10 +94,10 @@ fun RingCodeImage(code: String, binderColor: Color, modifier: Modifier = Modifie
         }
         drawPath(notch, Color.White)
 
-        // The white middle with the logo. The logo picture has empty space
-        // round it, so it's drawn bigger to make the logo itself fill 0.38.
+        // The white middle with the PokeBinder logo: a round navy badge that
+        // fills 0.38, leaving a white gap so the camera still sees the circle.
         drawCircle(Color.White, radius = RingCode.CENTRE_RADIUS * unit, center = centre)
-        val logoSide = 2 * 0.38f * unit / 0.607f
+        val logoSide = 2 * 0.38f * unit
         translate(centre.x - logoSide / 2, centre.y - logoSide / 2) {
             with(logo) { draw(Size(logoSide, logoSide)) }
         }
