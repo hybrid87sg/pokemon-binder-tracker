@@ -70,10 +70,11 @@ import kotlinx.coroutines.delay
 /**
  * The Glossary: every page of the binder as a grid of little tiles, in a pop-up
  * window over the card page. Tapping "Page 2 of 6" under the page opens it; tap a
- * tile to jump to that page. Missing cards sits on top and Add pages at the bottom.
+ * tile to jump to that page. Missing cards sits on top.
  * (Edit, Share and Delete live in Me > Your binders and the shelf's QR button now.)
  *
- * Edit pages (owners and Editors): tap empty pages to pick them, then delete them.
+ * Edit pages (owners and Editors): Add pages, or tap empty pages to pick them and
+ * delete them. Done sits where the Edit pages button was.
  * Only a fully empty page can go: no card in any pocket. Pockets marked empty and
  * not-scanned "?" pockets are fine; the grey missing cards are only reminders.
  * A page with cards shakes and says why. A binder always keeps one page.
@@ -157,6 +158,7 @@ fun GlossaryPopup(
                         pages = pages,
                         editing = editing,
                         onEditPages = if (canDelete) ({ editing = true; picked = emptySet() }) else null,
+                        onDone = { leaveEditing() },
                         onDismiss = onDismiss,
                     )
                     HorizontalDivider(color = AppColors.Border)
@@ -237,7 +239,8 @@ fun GlossaryPopup(
                                 }
                             }
                         }
-                        if (!editing && binder.canEdit) {
+                        // Add pages lives in Edit pages, with deleting.
+                        if (editing && binder.canEdit) {
                             item(key = "add") {
                                 Surface(
                                     onClick = { addingPages = true },
@@ -263,7 +266,6 @@ fun GlossaryPopup(
                         HorizontalDivider(color = AppColors.Border)
                         EditPagesBar(
                             count = picked.size,
-                            onDone = { leaveEditing() },
                             onDelete = { confirming = true },
                         )
                     }
@@ -304,8 +306,6 @@ fun GlossaryPopup(
                             confirming = false
                             val ids = pages.map { it.id }.filter { it in picked }
                             picked = emptySet()
-                            // Stay in Edit pages only while there are more empty pages to delete.
-                            if ((emptyIds - ids.toSet()).isEmpty()) editing = false
                             onDeletePages?.invoke(ids) { deleted, kept ->
                                 say(
                                     (if (deleted == 1) "Deleted 1 page." else "Deleted $deleted pages.") +
@@ -335,6 +335,7 @@ private fun GlossaryHeader(
     pages: List<PageSummary>,
     editing: Boolean,
     onEditPages: (() -> Unit)?,
+    onDone: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Column(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 10.dp)) {
@@ -354,7 +355,24 @@ private fun GlossaryHeader(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (!editing && onEditPages != null) {
+            if (editing) {
+                // Done sits exactly where Edit pages was, so the same spot goes in and out.
+                Surface(
+                    onClick = onDone,
+                    shape = CircleShape,
+                    color = AppColors.Accent.copy(alpha = 0.14f),
+                    modifier = Modifier.heightIn(min = 40.dp),
+                ) {
+                    Row(
+                        Modifier.padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp).heightIn(min = 32.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = AppColors.AccentText, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Done", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.AccentText)
+                    }
+                }
+            } else if (onEditPages != null) {
                 // "Edit" over "pages" in small letters, so the button stays narrow.
                 Surface(
                     onClick = onEditPages,
@@ -383,14 +401,15 @@ private fun GlossaryHeader(
                     com.hybrid87sg.bindertracker.ui.components.SmallIcon(com.hybrid87sg.bindertracker.R.drawable.ic_close, AppColors.Muted, size = 20.dp)
                 }
             } else {
-                Spacer(Modifier.height(44.dp))
+                // Keeps Done in the same place as Edit pages (where the ✕ was).
+                Spacer(Modifier.size(44.dp))
             }
         }
         val cards = pages.sumOf { it.identified }
         val slots = pages.size * binder.pocketsPerPage
         if (editing) {
             Text(
-                if (pages.any { it.identified == 0 }) "Tap empty pages to delete them" else "No empty pages to delete",
+                if (pages.any { it.identified == 0 }) "Tap empty pages to delete them, or add new ones" else "No empty pages to delete. You can add new ones.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = AppColors.Muted,
             )
@@ -494,19 +513,10 @@ private fun GlossaryTile(
     }
 }
 
-/** Edit pages' buttons at the bottom of the window: Done, and the red Delete. */
+/** Edit pages' button at the bottom of the window: the red Delete (Done is up top). */
 @Composable
-private fun EditPagesBar(count: Int, onDone: () -> Unit, onDelete: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            onClick = onDone,
-            shape = CircleShape,
-            color = AppColors.Surface,
-            border = BorderStroke(1.dp, AppColors.BorderStrong),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) { Text("Done", fontWeight = FontWeight.Bold, color = AppColors.Ink) }
-        }
+private fun EditPagesBar(count: Int, onDelete: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(10.dp)) {
         Surface(
             onClick = onDelete,
             enabled = count > 0,
