@@ -63,10 +63,10 @@ import com.hybrid87sg.bindertracker.ui.theme.AppColors
 
 /**
  * Ready-made colours shown as round buttons at the top of the picker.
- * The first six are the original spine colours; the rest add brighter
+ * White first, then the six original spine colours; the rest add brighter
  * and lighter choices.
  */
-val QuickColors: List<Pair<String, String>> = SpineColor.entries.map { it.label to it.hex } + listOf(
+val QuickColors: List<Pair<String, String>> = listOf("White" to "#FFFFFF") + SpineColor.entries.map { it.label to it.hex } + listOf(
     "Sky" to "#3F7FBF",
     "Teal" to "#2A7F7A",
     "Yellow" to "#F2C230",
@@ -145,7 +145,7 @@ fun ColorPicker(
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Quick picks", style = MaterialTheme.typography.titleMedium)
-            QuickColors.chunked(6).forEach { row ->
+            QuickColors.chunked(7).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     row.forEach { (label, hex) ->
                         val color = ColorMath.parseHex(hex)!!
@@ -171,7 +171,7 @@ fun ColorPicker(
                 },
             )
 
-            SliderLabel("Shade", left = "Pale", right = "Dark")
+            SliderLabel("Shade", left = "White", right = "Dark")
             GradientSlider(
                 fraction = shade,
                 brush = Brush.horizontalGradient((0..4).map { Color(ColorMath.shadeColor(hue, it / 4f)) }),

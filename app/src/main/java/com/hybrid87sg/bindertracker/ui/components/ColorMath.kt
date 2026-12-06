@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
  *
  * The picker describes a colour with two easy sliders instead of numbers:
  *  - hue: where it sits on the rainbow, 0 to 360 (0 = red, 120 = green, 240 = blue)
- *  - shade: 0 = pale and pastel, 0.5 = rich and bold, 1 = deep and dark
+ *  - shade: 0 = white, then pastel, 0.5 = rich and bold, 1 = deep and dark
  */
 object ColorMath {
 
@@ -53,11 +53,12 @@ object ColorMath {
 
     /**
      * The colour at [hue] on the rainbow and [shade] on the pale-to-dark slider.
-     * The slider blends from a pastel, through a bold colour, to a deep one.
+     * The slider blends from white, through a bold colour, to a deep one.
      */
     fun shadeColor(hue: Float, shade: Float): Int {
         val t = shade.coerceIn(0f, 1f)
-        val pale = hsvToArgb(hue, 0.30f, 0.97f)
+        // The pale end is pure white, so white can be picked on the bar.
+        val pale = hsvToArgb(hue, 0f, 1f)
         val rich = hsvToArgb(hue, 0.85f, 0.80f)
         val deep = hsvToArgb(hue, 0.90f, 0.22f)
         return if (t <= 0.5f) mix(pale, rich, t * 2f) else mix(rich, deep, (t - 0.5f) * 2f)

@@ -87,7 +87,8 @@ private val FOIL = listOf(Color(0xFFFF9AD5), Color(0xFFFFD36E), Color(0xFF8CF0C8
 
 /** The button colour for one pick, shown on its tab dot, the gems and the row's orb. */
 private fun gemColour(c: ColourChoice): Color =
-    Color(AppColourMath.build(listOf(c.copy(strength = maxOf(c.strength, 0.5f))), dark = false).accent)
+    if (c.white) Color.White
+    else Color(AppColourMath.build(listOf(c.copy(strength = maxOf(c.strength, 0.5f))), dark = false).accent)
 
 /** How the colour ring shows a hue: bright and clear, the same in light and dark mode. */
 internal fun ringColour(hue: Float): Color = Color(AppColourMath.hsl(hue, 78f, 58f))
@@ -116,7 +117,7 @@ fun AppColourRow(modifier: Modifier = Modifier) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("App colour", style = MaterialTheme.typography.titleMedium)
             Text(
-                colours.joinToString(" + ") { AppColourMath.nameFor(it.hue) } + " · colours and glitter, this phone only",
+                colours.joinToString(" + ") { AppColourMath.labelFor(it) } + " · colours and glitter, this phone only",
                 style = MaterialTheme.typography.bodySmall, color = AppColors.Muted,
             )
         }
@@ -210,16 +211,26 @@ fun AppColourSheet(onClose: () -> Unit) {
                 choice = colours[active],
                 isMain = active == 0,
                 onChange = { c ->
-                    colours = colours.toMutableList().also { it[active] = c }
+                    val old = colours[active]
+                    // Moving the colour or strength ring brings colour back after White.
+                    val next = if (old.white && (c.hue != old.hue || c.strength != old.strength)) c.copy(white = false) else c
+                    colours = colours.toMutableList().also { it[active] = next }
                     preview()
                 },
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
 
-            PresetGems(selectedHue = colours[active].hue, onPick = { hue ->
-                colours = colours.toMutableList().also { it[active] = it[active].copy(hue = hue) }
-                preview()
-            })
+            PresetGems(
+                selected = colours[active],
+                onPick = { hue ->
+                    colours = colours.toMutableList().also { it[active] = it[active].copy(hue = hue, white = false) }
+                    preview()
+                },
+                onWhite = {
+                    colours = colours.toMutableList().also { it[active] = it[active].copy(strength = 0f, white = true) }
+                    preview()
+                },
+            )
 
             FoilBar(
                 label = "Background glitter",
@@ -292,7 +303,7 @@ private fun ColourTabs(
                     .padding(start = 10.dp, end = if (i == 0) 12.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(14.dp).clip(CircleShape).background(gemColour(c)))
+                Box(Modifier.size(14.dp).clip(CircleShape).background(gemColour(c)).border(1.dp, AppColors.Border, CircleShape))
                 Spacer(Modifier.width(7.dp))
                 Text(TAB_NAMES[i], fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = if (selected) AppColors.Ink else AppColors.Muted)
                 if (i > 0) {
@@ -525,9 +536,9 @@ private fun AppColourWheel(choice: ColourChoice, isMain: Boolean, onChange: (Col
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(width = 20.dp, height = 28.dp).clip(RoundedCornerShape(4.dp)).background(accent))
             Spacer(Modifier.height(3.dp))
-            Text(AppColourMath.nameFor(choice.hue), fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AppColors.Ink)
+            Text(AppColourMath.labelFor(choice), fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AppColors.Ink)
             Text(
-                "${AppColourMath.strengthWord(choice.strength)} · ${AppColourMath.brightnessWord(choice.brightness)}",
+                "${if (choice.white) "No colour" else AppColourMath.strengthWord(choice.strength)} · ${AppColourMath.brightnessWord(choice.brightness)}",
                 fontSize = 11.sp, color = AppColors.Muted,
             )
         }
@@ -546,29 +557,37 @@ internal fun DrawScope.gem(at: Offset, radius: Float, fill: Color) {
     )
 }
 
-/** The eight ready-made colours as gems. Tapping one moves the current tab's colour onto it. */
+/**
+ * White, then the eight ready-made colours, as gems. Tapping a colour moves the
+ * current tab onto it; tapping White takes all colour out.
+ */
 @Composable
-private fun PresetGems(selectedHue: Float, onPick: (Float) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        AppColourMath.PRESETS.forEach { p ->
-            val selected = AppColourMath.hueDistance(p.hue, selectedHue) < 1f
-            val colour = gemColour(ColourChoice(p.hue, 0.6f))
-            Box(
-                Modifier.size(36.dp).clip(CircleShape)
-                    .then(if (selected) Modifier.border(2.dp, AppColors.Ink, CircleShape) else Modifier)
-                    .clickable { onPick(p.hue) }
-                    .semantics { contentDescription = p.name },
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(Modifier.size(28.dp)) {
-                    val r = size.minDimension / 2f
-                    drawCircle(colour, radius = r)
-                    drawCircle(
-                        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.75f), Color.Transparent), center = Offset(r * 0.7f, r * 0.6f), radius = r * 0.7f),
-                        radius = r,
-                    )
-                }
+private fun PresetGems(selected: ColourChoice, onPick: (Float) -> Unit, onWhite: () -> Unit) {
+    @Composable
+    fun Gem(name: String, colour: Color, isSelected: Boolean, onClick: () -> Unit) {
+        Box(
+            Modifier.size(34.dp).clip(CircleShape)
+                .then(if (isSelected) Modifier.border(2.dp, AppColors.Ink, CircleShape) else Modifier)
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = name },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(26.dp)) {
+                val r = size.minDimension / 2f
+                drawCircle(colour, radius = r)
+                // White needs an edge, or it disappears on a white sheet.
+                if (colour == Color.White) drawCircle(Color.Black.copy(alpha = 0.18f), radius = r - 0.5.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                drawCircle(
+                    Brush.radialGradient(listOf(Color.White.copy(alpha = 0.75f), Color.Transparent), center = Offset(r * 0.7f, r * 0.6f), radius = r * 0.7f),
+                    radius = r,
+                )
             }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Gem("White", Color.White, selected.white, onWhite)
+        AppColourMath.PRESETS.forEach { p ->
+            Gem(p.name, gemColour(ColourChoice(p.hue, 0.6f)), !selected.white && AppColourMath.hueDistance(p.hue, selected.hue) < 1f) { onPick(p.hue) }
         }
     }
 }
