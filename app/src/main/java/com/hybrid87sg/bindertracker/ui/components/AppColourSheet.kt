@@ -334,14 +334,15 @@ private const val STRENGTH_START = 210f
 private const val STRENGTH_SWEEP = 300f
 
 // Where each ring answers a touch, as a share of the wheel's width from its centre.
-// The rings are drawn with clear gaps between them (outer 0.445-0.495, colour 0.305-0.395,
-// brightness 0.2125-0.2575); a touch reaches about 4dp past a ring's edge, and the
-// middle of each gap does nothing.
-private const val RING_OUTER_MIN = 0.43f
-private const val RING_HUE_MIN = 0.29f
-private const val RING_HUE_MAX = 0.41f
-private const val RING_BRIGHT_MIN = 0.195f
-private const val RING_BRIGHT_MAX = 0.27f
+// These are exactly the rings as drawn: a touch must land on a ring (or on its gem) to
+// move it. Touches in the gaps between rings, outside the outer ring, in the middle
+// circle, or in the open gap at the bottom of the outer and inner rings do nothing.
+private const val RING_OUTER_MIN = 0.445f
+private const val RING_OUTER_MAX = 0.495f
+private const val RING_HUE_MIN = 0.305f
+private const val RING_HUE_MAX = 0.395f
+private const val RING_BRIGHT_MIN = 0.2125f
+private const val RING_BRIGHT_MAX = 0.2575f
 
 /**
  * The app's colour picker: three rings, the same everywhere a colour is picked
@@ -393,10 +394,20 @@ internal fun ColourWheel(
                     // A touch in the gap between two rings is ignored, so a finger that lands
                     // a little off doesn't grab the wrong ring.
                     val d = (down.position - c).getDistance() / s
+                    val startAngle = topAngle(down.position, c)
+                    // The outer and inner rings leave an open gap at the bottom.
+                    val onArc = (startAngle - STRENGTH_START + 360f) % 360f <= STRENGTH_SWEEP
+                    // A gem can poke out past its ring, so a touch on a gem also counts.
+                    fun onGem(radius: Float, angle: Float, gemRadius: Float) =
+                        (down.position - polar(c, s * radius, angle)).getDistance() <= gemRadius
+                    val now = current
                     val ring = when {
-                        d > RING_OUTER_MIN -> 2
+                        onGem(0.35f, now.hue, 17.dp.toPx()) -> 1
+                        onGem(0.47f, STRENGTH_START + now.strength * STRENGTH_SWEEP, 12.dp.toPx()) -> 2
+                        onGem(0.235f, STRENGTH_START + now.brightness * STRENGTH_SWEEP, 10.dp.toPx()) -> 0
+                        onArc && d in RING_OUTER_MIN..RING_OUTER_MAX -> 2
                         d in RING_HUE_MIN..RING_HUE_MAX -> 1
-                        d in RING_BRIGHT_MIN..RING_BRIGHT_MAX -> 0
+                        onArc && d in RING_BRIGHT_MIN..RING_BRIGHT_MAX -> 0
                         else -> return@awaitEachGesture
                     }
                     fun arc(angle: Float): Float {
