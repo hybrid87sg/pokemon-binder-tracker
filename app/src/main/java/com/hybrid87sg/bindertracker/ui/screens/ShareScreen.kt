@@ -122,7 +122,7 @@ fun ShareScreen(
                 Eyebrow("Share binder")
                 Text("Invite a friend", style = MaterialTheme.typography.headlineLarge)
                 Text(
-                    "They scan this code with the Binder Tracker app to add ${binder.name} to their shelf.",
+                    "They scan this code with the PokeBinder app to add ${binder.name} to their shelf.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppColors.Muted,
                 )
@@ -423,7 +423,7 @@ private fun copyCode(context: Context, code: String) {
 
 /** Opens Android's share sheet (WhatsApp, Messages, email…) with the code. */
 private fun sendCode(context: Context, binderName: String, code: String) {
-    val text = "Join my Pokémon binder “$binderName” in Binder Tracker. Tap Join on the shelf and type this code: " +
+    val text = "Join my Pokémon binder “$binderName” in PokeBinder. Tap Join on the shelf and type this code: " +
         "${InviteCodes.pretty(code)} (it works for 7 days)."
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"

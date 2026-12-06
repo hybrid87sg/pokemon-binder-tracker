@@ -1,4 +1,6 @@
 <resources>
     <color name="paper">#F6F4EF</color>
     <color name="shelf">#EDE8DD</color>
+    <!-- The navy behind the PokeBinder icon, the start screen and the loading screen. -->
+    <color name="ic_launcher_background">#0E1529</color>
 </resources>

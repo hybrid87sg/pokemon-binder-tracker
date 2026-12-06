@@ -1,0 +1,10 @@
+<resources>
+    <!-- Android 12 and newer show a start screen while the app opens: the app
+         icon on a plain colour. Make that colour the PokeBinder navy, so it
+         flows straight into the loading screen. -->
+    <style name="Theme.BinderTracker" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_launcher_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
+</resources>

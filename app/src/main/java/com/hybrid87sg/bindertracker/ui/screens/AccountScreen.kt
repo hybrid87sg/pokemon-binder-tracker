@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.ui.unit.dp
 import com.hybrid87sg.bindertracker.R
 import com.hybrid87sg.bindertracker.auth.AppUser
@@ -284,11 +285,11 @@ fun AccountScreen(
             if (unfolded) {
                 // Unfolded: two columns side by side.
                 Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(22.dp)) { profile(); yourBinders(); fixes(); versionRow() }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(22.dp)) { profile(); yourBinders(); fixes(); versionRow(); AboutCard(version) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(22.dp)) { appearance(); offline(); Column { backups() } }
                 }
             } else {
-                profile(); yourBinders(); appearance(); offline(); Column { backups() }; fixes(); versionRow()
+                profile(); yourBinders(); appearance(); offline(); Column { backups() }; fixes(); versionRow(); AboutCard(version)
             }
         }
     }
@@ -667,5 +668,29 @@ private fun ResetAnimationsSection() {
             },
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
+    }
+}
+
+/**
+ * "About" card at the bottom of Me: the PokeBinder logo, the app's name and
+ * which version is on this phone.
+ */
+@Composable
+private fun AboutCard(version: String) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(AppColors.Group).padding(14.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Image(
+            painterResource(R.drawable.pokebinder_logo),
+            contentDescription = "PokeBinder logo",
+            modifier = Modifier.size(64.dp),
+        )
+        Column {
+            Text("PokeBinder", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = AppColors.Ink)
+            Text("Version $version", style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted)
+        }
     }
 }
