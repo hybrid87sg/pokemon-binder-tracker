@@ -333,6 +333,17 @@ private fun topAngle(p: Offset, c: Offset): Float {
 private const val STRENGTH_START = 210f
 private const val STRENGTH_SWEEP = 300f
 
+// Where each ring answers a touch, as a share of the wheel's width from its centre.
+// These are exactly the rings as drawn: a touch must land on a ring (or on its gem) to
+// move it. Touches in the gaps between rings, outside the outer ring, in the middle
+// circle, or in the open gap at the bottom of the outer and inner rings do nothing.
+private const val RING_OUTER_MIN = 0.445f
+private const val RING_OUTER_MAX = 0.495f
+private const val RING_HUE_MIN = 0.305f
+private const val RING_HUE_MAX = 0.395f
+private const val RING_BRIGHT_MIN = 0.2125f
+private const val RING_BRIGHT_MAX = 0.2575f
+
 /**
  * The app's colour picker: three rings, the same everywhere a colour is picked
  * (App colour, and the ball and page colours of the binder page pattern).
@@ -369,7 +380,7 @@ internal fun ColourWheel(
 
     Box(
         modifier
-            .size(268.dp)
+            .size(300.dp)
             .semantics {
                 contentDescription = "Colour rings"
                 stateDescription = "${AppColourMath.nameFor(choice.hue)}, ${strengthWord(choice.strength)}, brightness ${AppColourMath.brightnessWord(choice.brightness)}"
@@ -380,12 +391,24 @@ internal fun ColourWheel(
                     val s = size.width.toFloat()
                     val c = Offset(s / 2f, s / 2f)
                     // Which ring you touched: outer = strength, middle = colour, inner = brightness.
+                    // A touch in the gap between two rings is ignored, so a finger that lands
+                    // a little off doesn't grab the wrong ring.
                     val d = (down.position - c).getDistance() / s
-                    if (d < 0.19f) return@awaitEachGesture
+                    val startAngle = topAngle(down.position, c)
+                    // The outer and inner rings leave an open gap at the bottom.
+                    val onArc = (startAngle - STRENGTH_START + 360f) % 360f <= STRENGTH_SWEEP
+                    // A gem can poke out past its ring, so a touch on a gem also counts.
+                    fun onGem(radius: Float, angle: Float, gemRadius: Float) =
+                        (down.position - polar(c, s * radius, angle)).getDistance() <= gemRadius
+                    val now = current
                     val ring = when {
-                        d > 0.42f -> 2
-                        d > 0.29f -> 1
-                        else -> 0
+                        onGem(0.35f, now.hue, 17.dp.toPx()) -> 1
+                        onGem(0.47f, STRENGTH_START + now.strength * STRENGTH_SWEEP, 12.dp.toPx()) -> 2
+                        onGem(0.235f, STRENGTH_START + now.brightness * STRENGTH_SWEEP, 10.dp.toPx()) -> 0
+                        onArc && d in RING_OUTER_MIN..RING_OUTER_MAX -> 2
+                        d in RING_HUE_MIN..RING_HUE_MAX -> 1
+                        onArc && d in RING_BRIGHT_MIN..RING_BRIGHT_MAX -> 0
+                        else -> return@awaitEachGesture
                     }
                     fun arc(angle: Float): Float {
                         var a = (angle - STRENGTH_START + 360f) % 360f
@@ -443,20 +466,20 @@ internal fun ColourWheel(
             }
             // Outer strength ring: from a soft version of the colour to the vivid one.
             val (soft, vivid) = strengthEnds(choice.hue)
-            val rp = s * 0.468f
-            band(rp, s * 0.06f) { androidx.compose.ui.graphics.lerp(soft, vivid, it) }
+            val rp = s * 0.47f
+            band(rp, s * 0.05f) { androidx.compose.ui.graphics.lerp(soft, vivid, it) }
             // Middle rainbow ring. A sweep gradient starts at 3 o'clock, which is 90° from the top.
             val rh = s * 0.35f
             val rainbow = (0..12).map { ringColour((it * 30f + 90f) % 360f) }
-            drawCircle(Brush.sweepGradient(rainbow, c), radius = rh, style = Stroke(width = s * 0.10f))
+            drawCircle(Brush.sweepGradient(rainbow, c), radius = rh, style = Stroke(width = s * 0.09f))
             snapHues.forEach { h ->
                 drawCircle(Color.White.copy(alpha = 0.9f), radius = 3.dp.toPx(), center = polar(c, rh, h))
             }
             // Inner brightness ring: darker to lighter, Auto at the top.
-            val rb = s * 0.26f
-            band(rb, s * 0.05f) { brightnessColour(it) }
+            val rb = s * 0.235f
+            band(rb, s * 0.045f) { brightnessColour(it) }
             // The middle.
-            val rm = s * 0.215f
+            val rm = s * 0.18f
             middle(c, rm)
             drawCircle(border, radius = rm, style = Stroke(width = 1.dp.toPx()))
             // The three gems.
