@@ -64,7 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK="binder-tracker-v$VERSION.apk"
+          APK="pokebinder-v$VERSION.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK"
           APK_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/debug-latest/$APK"
           printf '{"versionCode":%s,"versionName":"%s","apkUrl":"%s"}\n' \
