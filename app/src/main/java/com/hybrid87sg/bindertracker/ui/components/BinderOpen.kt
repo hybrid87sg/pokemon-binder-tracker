@@ -59,6 +59,19 @@ object BinderOpen {
 
     enum class Phase { Idle, Opening, Closing }
 
+    /**
+     * True when the last binder was opened from List view: no flight, its page fades in and
+     * slides up from the bottom, and Back slides it down again (see MainActivity).
+     */
+    var rising by mutableStateOf(false)
+        private set
+
+    /** A binder is opening from List view (no flight). Forgets the last flight so Back can't fly to an old spot. */
+    fun rise() {
+        reset()
+        rising = true
+    }
+
     /** What the overlay is doing. */
     var phase by mutableStateOf(Phase.Idle)
         private set
@@ -103,6 +116,7 @@ object BinderOpen {
         spinePicture: ImageBitmap?,
         spineFill: Float? = null,
     ) {
+        rising = false
         binderId = id
         this.source = source
         this.fromSpine = fromSpine
