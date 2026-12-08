@@ -117,8 +117,8 @@ fun DrawScope.drawMaterial(texture: BinderTexture, size: Size, plainAlpha: Float
         return
     }
     val amount = texture.strength.amount * if (overPicture) 0.85f else 1f
-    if (BlendMode.SoftLight.isSupported()) {
-        drawRect(brush, size = size, alpha = amount, blendMode = BlendMode.SoftLight)
+    if (BlendMode.Softlight.isSupported()) {
+        drawRect(brush, size = size, alpha = amount, blendMode = BlendMode.Softlight)
     } else {
         // Phones older than Android 10 can't do soft light here: darken only, gently.
         drawRect(brush, size = size, alpha = amount * 0.45f, blendMode = BlendMode.Multiply)
