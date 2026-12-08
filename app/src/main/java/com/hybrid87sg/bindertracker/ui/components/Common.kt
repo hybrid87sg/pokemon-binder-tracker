@@ -369,10 +369,9 @@ fun IconButtonGroup(buttons: List<GroupButton>, modifier: Modifier = Modifier) {
 fun GroupLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier = modifier.padding(start = 6.dp, bottom = 8.dp).semantics { heading() },
+        modifier = modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() },
         color = AppColors.Muted,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.labelMedium,
     )
 }
 
@@ -385,9 +384,9 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
 fun SettingsGroup(modifier: Modifier = Modifier, label: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth()) {
         if (label != null) GroupLabel(label)
+        // 2026-12 tidy: one white card with large corners; the rows sit on it with no lines between.
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier.fillMaxWidth().clip(AppShapes.Large).background(AppColors.Surface),
             content = content,
         )
     }
@@ -410,30 +409,29 @@ fun SettingsRow(
     onClick: (() -> Unit)? = null,
     below: (@Composable () -> Unit)? = null,
     // The row's fill; the Me menu tints the row whose page is open beside it (unfolded).
-    containerColor: Color = AppColors.Group,
+    containerColor: Color = Color.Transparent,
 ) {
     Row(
         modifier.fillMaxWidth()
-            // Small inner corners: the group's big round outer corners come from SettingsGroup.
-            .clip(RoundedCornerShape(6.dp))
+            // The group's large round corners come from SettingsGroup (which also gives the white card).
+            .clip(RoundedCornerShape(8.dp))
             .background(containerColor)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {
             leading != null -> { Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { leading() }; Spacer(Modifier.width(14.dp)) }
             icon != null -> {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(AppColors.Tonal), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(icon), contentDescription = null, tint = AppColors.OnTonal, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(14.dp))
+                // A plain line icon (2026-12 tidy: no tinted box behind it).
+                Icon(painterResource(icon), contentDescription = null, tint = AppColors.Muted, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(16.dp))
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = titleColor)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal), color = AppColors.Muted)
             below?.invoke()
         }
         if (trailing != null) {

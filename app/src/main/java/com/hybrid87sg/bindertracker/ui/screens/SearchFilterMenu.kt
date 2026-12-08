@@ -156,7 +156,7 @@ internal fun BoxScope.SearchFilterMenu(
                 } else {
                     if (filter.active) {
                         Text(
-                            "‹ Back to your filters", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppColors.AccentText,
+                            "Back to your filters", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppColors.AccentText,
                             modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { adding = false }.padding(vertical = 6.dp),
                         )
                     }

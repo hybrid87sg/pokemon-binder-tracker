@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -173,7 +174,12 @@ fun CollectingDropdown(
                     color = AppColors.Ink,
                     modifier = Modifier.weight(1f),
                 )
-                Text(if (open) "▴" else "▾", color = AppColors.Muted)
+                androidx.compose.material3.Icon(
+                    androidx.compose.ui.res.painterResource(com.hybrid87sg.bindertracker.R.drawable.ic_expand_more),
+                    contentDescription = null,
+                    tint = AppColors.Muted,
+                    modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = if (open) 180f else 0f },
+                )
             }
         }
         if (open) {
