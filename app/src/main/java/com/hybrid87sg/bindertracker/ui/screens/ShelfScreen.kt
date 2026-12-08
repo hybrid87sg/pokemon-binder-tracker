@@ -565,7 +565,7 @@ private fun BinderRow(
             Text(subtitle, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal), color = AppColors.Muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         Text("$filled", style = MaterialTheme.typography.labelMedium, color = AppColors.Muted)
-        ProgressRing(fill?.fraction ?: 0f, Modifier.size(26.dp))
+        ProgressRing(fill?.fraction ?: 0f, Modifier.size(28.dp))
     }
 }
 
@@ -574,19 +574,76 @@ private val ThumbWidth = 40.dp
 private val ThumbDrawWidth = 150.dp
 private val ThumbShape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 4.dp, bottomEnd = 4.dp)
 
-/** A small ring that fills clockwise from the top in the accent colour. */
+/**
+ * A small foil ring that fills clockwise from the top, with the gentle wiggle the
+ * foil progress bars have (see [com.hybrid87sg.bindertracker.ui.components.HoloBar]).
+ * The whole rainbow always fits in the filled part, so even a nearly empty binder
+ * shows every foil colour. A full binder gets a whole foil circle and a small
+ * twinkling sparkle in the middle. It fills in when the list appears.
+ */
 @Composable
 private fun ProgressRing(fraction: Float, modifier: Modifier = Modifier) {
-    val accent = AppColors.Accent
+    val target = fraction.coerceIn(0f, 1f)
+    val anim = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(target) {
+        anim.animateTo(target, androidx.compose.animation.core.tween(Motion.Long, easing = Motion.Ease))
+    }
     val track = AppColors.Surface2
-    androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = "${(fraction * 100).toInt()}% full" }) {
+    val holo = AppColors.Holo
+    val full = target >= 0.999f
+    // Only a full ring's sparkle twinkles, so half-filled rows cost nothing extra.
+    val twinkle = if (full) {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "sparkle").animateFloat(
+            0.85f, 1f,
+            androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(1200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+            label = "twinkle",
+        )
+    } else null
+    androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = "${(target * 100).toInt()}% full" }) {
         val stroke = 3.5.dp.toPx()
-        val inset = stroke / 2f
-        val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
-        val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
-        val style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        drawArc(track, 0f, 360f, false, topLeft, arcSize, style = style)
-        if (fraction > 0f) drawArc(accent, -90f, 360f * fraction.coerceIn(0f, 1f), false, topLeft, arcSize, style = style)
+        val amp = 1.dp.toPx()
+        val c = center
+        val r = size.minDimension / 2f - stroke / 2f - amp
+        drawCircle(track, radius = r, center = c, style = Stroke(stroke))
+        val f = anim.value
+        if (f <= 0.001f) return@Canvas
+        // Rainbow squeezed into the filled part. A full ring wraps back to the first colour so there's no seam.
+        val colours = if (f >= 0.999f) holo + holo.first() else holo
+        val stops = colours.mapIndexed { i, col -> (f * i / (colours.size - 1)).coerceAtLeast(0.0001f * i) to col }.toTypedArray()
+        val brush = Brush.sweepGradient(*stops, center = c)
+        // Sweep gradients and angles start at 3 o'clock; turn the drawing so both start at the top.
+        androidx.compose.ui.graphics.drawscope.rotate(-90f, pivot = c) {
+            val waves = 8
+            val end = (2 * Math.PI * f).toFloat()
+            val path = androidx.compose.ui.graphics.Path()
+            var a = 0f
+            while (true) {
+                val rr = r + amp * kotlin.math.sin(a * waves)
+                val x = c.x + rr * kotlin.math.cos(a)
+                val y = c.y + rr * kotlin.math.sin(a)
+                if (a == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+                if (a >= end) break
+                a = kotlin.math.min(a + 0.04f, end)
+            }
+            drawPath(path, brush, style = Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        if (f >= 0.999f) {
+            // A small four-pointed foil sparkle in the middle.
+            val big = 4.dp.toPx() * (twinkle?.value ?: 1f)
+            val star = androidx.compose.ui.graphics.Path()
+            for (i in 0 until 8) {
+                val ang = (i * Math.PI / 4 - Math.PI / 2).toFloat()
+                val rad = if (i % 2 == 0) big else big * 0.32f
+                val x = c.x + rad * kotlin.math.cos(ang)
+                val y = c.y + rad * kotlin.math.sin(ang)
+                if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
+            }
+            star.close()
+            drawPath(star, Brush.linearGradient(holo, start = androidx.compose.ui.geometry.Offset(c.x - big, c.y - big), end = androidx.compose.ui.geometry.Offset(c.x + big, c.y + big)))
+        }
     }
 }
 
