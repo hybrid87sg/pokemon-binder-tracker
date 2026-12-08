@@ -1,7 +1,20 @@
 package com.hybrid87sg.bindertracker.ui.screens
 
 import com.hybrid87sg.bindertracker.ui.theme.appBackground
+import com.hybrid87sg.bindertracker.ui.theme.windowBackground
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.semantics.heading
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -148,15 +161,33 @@ fun AccountScreen(
     val config = LocalConfiguration.current
     val unfolded = config.screenWidthDp >= 600 && config.screenHeightDp >= 480
     val clearance = com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current
+    val sidePad = if (unfolded) 28.dp else 16.dp
 
-    // ---- The sections, as blocks that can be stacked in one column (folded) or two (unfolded) ----
-    val profile: @Composable () -> Unit = {
-        ProfileCard(user, stats, syncActive, syncProblem)
+    // ---- Which sub page is open ----
+    // Folded: null shows the Me menu; a section slides its own page in over it.
+    // Unfolded: the menu stays on the left and the chosen page sits on the right.
+    var open by rememberSaveable { mutableStateOf<MeSection?>(null) }
+    val showBinders = onEditBinder != null && binders.isNotEmpty()
+    val sections = MeSection.entries.filter {
+        when (it) {
+            MeSection.Binders -> showBinders
+            MeSection.Offline -> offlineArt != null
+            else -> true
+        }
     }
+    // A page whose section went away (say, the last binder was deleted) closes.
+    val current = open?.takeIf { it in sections }
+    val shown = current ?: if (unfolded) MeSection.Appearance else null
+    // Folded, the phone's back gesture closes the sub page before it leaves Me.
+    BackHandler(enabled = !unfolded && current != null) { open = null }
+    // Kept out here so the menu stays where you scrolled it after a sub page closes.
+    val menuScroll = rememberScrollState()
     // Signing out asks first, so a stray tap can't do it.
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
+
+    // ---- What each sub page holds (the same settings as before, just moved) ----
     val appearance: @Composable () -> Unit = {
-        SettingsGroup(label = "Appearance") {
+        SettingsGroup {
             Column(Modifier.fillMaxWidth().background(AppColors.Group).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemePicker(selected = themeMode, onSelect = onThemeModeChange)
                 Text(
@@ -169,34 +200,32 @@ fun AccountScreen(
             }
             // Your own app colours and background glitter (opens the colour sheet).
             AppColourRow()
-            onOpenCardBack?.let { open -> CardBackRow(open) }
+            onOpenCardBack?.let { o -> CardBackRow(o) }
             NameTagsRow()
         }
     }
     // Your binders: tap one to change its name, colour, size, cover and page pattern.
     val yourBinders: @Composable () -> Unit = {
-        if (onEditBinder != null && binders.isNotEmpty()) {
-            SettingsGroup(label = "Your binders") {
-                binders.forEach { b ->
-                    SettingsRow(
-                        title = b.name,
-                        subtitle = buildList {
-                            add("${b.columns}×${b.rows}")
-                            when {
-                                !b.canEdit -> add("View only · page pattern")
-                                !b.isOwner -> add("Shared by ${b.ownerName ?: "a friend"}")
-                                b.memberCount > 1 -> add("Shared with ${b.memberCount - 1}")
-                            }
-                        }.joinToString(" · "),
-                        leading = {
-                            Box(
-                                Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
-                                    .background(com.hybrid87sg.bindertracker.ui.components.colorFromHex(b.colorHex)),
-                            )
-                        },
-                        onClick = { onEditBinder(b) },
-                    )
-                }
+        SettingsGroup {
+            binders.forEach { b ->
+                SettingsRow(
+                    title = b.name,
+                    subtitle = buildList {
+                        add("${b.columns}×${b.rows}")
+                        when {
+                            !b.canEdit -> add("View only · page pattern")
+                            !b.isOwner -> add("Shared by ${b.ownerName ?: "a friend"}")
+                            b.memberCount > 1 -> add("Shared with ${b.memberCount - 1}")
+                        }
+                    }.joinToString(" · "),
+                    leading = {
+                        Box(
+                            Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
+                                .background(com.hybrid87sg.bindertracker.ui.components.colorFromHex(b.colorHex)),
+                        )
+                    },
+                    onClick = { onEditBinder?.invoke(b) },
+                )
             }
         }
     }
@@ -204,35 +233,37 @@ fun AccountScreen(
         offlineArt?.let { art -> OfflineArtSection(art, onSaveMissingArt, onArtOnMobileData, onDownloadArtAgain) }
     }
     val backups: @Composable () -> Unit = {
-        SettingsGroup(label = "Backups") {
-            SettingsRow(
-                title = "Back up binders",
-                subtitle = "One file with every binder, page and photo. Keep it in Google Drive or Downloads.",
-                icon = R.drawable.ic_download,
-                onClick = if (backupBusy) null else { { saveBackup.launch("binder-backup-${LocalDate.now()}.zip") } },
-            )
-            SettingsRow(
-                title = "Restore from a backup",
-                subtitle = "If you change or reset your phone",
-                icon = R.drawable.ic_restore,
-                // Some file apps don't label zip files properly, so allow any file;
-                // the app checks it really is a backup before using it.
-                onClick = if (backupBusy) null else { { openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) } },
-            )
-        }
-        if (backupMessage != null) {
-            Text(
-                backupMessage,
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppColors.Muted,
-                modifier = Modifier.padding(start = 6.dp, top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            )
+        Column {
+            SettingsGroup {
+                SettingsRow(
+                    title = "Back up binders",
+                    subtitle = "One file with every binder, page and photo. Keep it in Google Drive or Downloads.",
+                    icon = R.drawable.ic_download,
+                    onClick = if (backupBusy) null else { { saveBackup.launch("binder-backup-${LocalDate.now()}.zip") } },
+                )
+                SettingsRow(
+                    title = "Restore from a backup",
+                    subtitle = "If you change or reset your phone",
+                    icon = R.drawable.ic_restore,
+                    // Some file apps don't label zip files properly, so allow any file;
+                    // the app checks it really is a backup before using it.
+                    onClick = if (backupBusy) null else { { openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) } },
+                )
+            }
+            if (backupMessage != null) {
+                Text(
+                    backupMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppColors.Muted,
+                    modifier = Modifier.padding(start = 6.dp, top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
         }
     }
     val fixes: @Composable () -> Unit = { ResetAnimationsSection() }
+    val newer = updates?.available
     val versionRow: @Composable () -> Unit = {
-        SettingsGroup(label = "App updates") {
-            val newer = updates?.available
+        SettingsGroup {
             SettingsRow(
                 title = "App version $version",
                 subtitle = updateMessage ?: when {
@@ -242,6 +273,7 @@ fun AccountScreen(
                 },
                 icon = R.drawable.ic_info,
                 onClick = if (newer != null) onInstallUpdate else onCheckForUpdates,
+                trailing = if (newer != null) { { NewBadge() } } else null,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (updates != null) {
@@ -263,14 +295,46 @@ fun AccountScreen(
             }
         }
     }
+    val pageContent: @Composable (MeSection) -> Unit = { s ->
+        when (s) {
+            MeSection.Binders -> yourBinders()
+            MeSection.Offline -> offline()
+            MeSection.Backups -> backups()
+            MeSection.Appearance -> appearance()
+            MeSection.Updates -> versionRow()
+            MeSection.Fixes -> fixes()
+        }
+    }
 
-    Column(Modifier.fillMaxSize().appBackground().statusBarsPadding()) {
-        if (showBack) Box(Modifier.padding(start = 12.dp, top = 12.dp)) { BackButton("Shelf", onBack) }
-        else Spacer(Modifier.height(28.dp))
+    // ---- The one-line summary under each menu row ----
+    val summary: (MeSection) -> String = { s ->
+        when (s) {
+            MeSection.Binders -> "${binders.size} ${if (binders.size == 1) "binder" else "binders"} · name, colour, size, cover, pattern"
+            MeSection.Offline -> offlineArt?.let { artSummary(it) }.orEmpty()
+            MeSection.Backups -> backupMessage ?: "Back up or restore your binders"
+            MeSection.Appearance -> listOf(
+                if (themeMode == ThemeMode.System) "Matches phone" else themeMode.label,
+                (com.hybrid87sg.bindertracker.ui.theme.AppColourSetting.colours
+                    ?: listOf(com.hybrid87sg.bindertracker.ui.theme.AppColourMath.CLASSIC))
+                    .joinToString(" + ") { com.hybrid87sg.bindertracker.ui.theme.AppColourMath.labelFor(it) },
+                com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.style.let {
+                    if (it == com.hybrid87sg.bindertracker.ui.theme.NameTagStyle.Off) "No name tags" else "Name tags: ${it.label.lowercase()}"
+                },
+            ).joinToString(" · ")
+            MeSection.Updates -> when {
+                newer != null && updates?.ready == true -> "Version ${newer.versionName} is ready to install"
+                newer != null -> "Version ${newer.versionName} is out"
+                else -> "Version $version"
+            }
+            MeSection.Fixes -> "Reset animations if something looks stuck"
+        }
+    }
 
+    // ---- The Me menu: profile card, then two short groups of rows ----
+    val menu: @Composable (Modifier) -> Unit = { mod ->
         Column(
-            Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(start = if (unfolded) 28.dp else 16.dp, end = if (unfolded) 28.dp else 16.dp, top = 8.dp, bottom = 16.dp + clearance),
+            mod.verticalScroll(menuScroll).navigationBarsPadding()
+                .padding(start = sidePad, end = if (unfolded) 14.dp else 16.dp, top = 8.dp, bottom = 16.dp + clearance),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -282,14 +346,65 @@ fun AccountScreen(
                 }
                 Text(if (showBack) "Account" else "Me", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 44.sp, lineHeight = 46.sp))
             }
-            if (unfolded) {
-                // Unfolded: two columns side by side.
-                Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(22.dp)) { profile(); yourBinders(); fixes(); versionRow(); AboutCard(version) }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(22.dp)) { appearance(); offline(); Column { backups() } }
+            ProfileCard(user, stats, syncActive, syncProblem)
+            listOf(
+                "Collection" to listOf(MeSection.Binders, MeSection.Offline, MeSection.Backups),
+                "App" to listOf(MeSection.Appearance, MeSection.Updates, MeSection.Fixes),
+            ).forEach { (label, group) ->
+                val rows = group.filter { it in sections }
+                if (rows.isNotEmpty()) SettingsGroup(label = label) {
+                    rows.forEach { s ->
+                        SettingsRow(
+                            title = s.title,
+                            subtitle = summary(s),
+                            icon = s.icon,
+                            onClick = { open = s },
+                            containerColor = if (unfolded && s == shown) AppColors.Tonal else AppColors.Group,
+                            // A waiting update gets a badge, so it isn't missed now it's tucked away.
+                            trailing = if (s == MeSection.Updates && newer != null) { { NewBadge(); MenuChevron() } } else null,
+                            below = if (s == MeSection.Offline && offlineArt != null) { { ArtBar(artFraction(offlineArt)) } } else null,
+                        )
+                    }
                 }
-            } else {
-                profile(); yourBinders(); appearance(); offline(); Column { backups() }; fixes(); versionRow(); AboutCard(version)
+            }
+            AboutCard(version)
+        }
+    }
+
+    Column(Modifier.fillMaxSize().appBackground().statusBarsPadding()) {
+        if (showBack) Box(Modifier.padding(start = 12.dp, top = 12.dp)) { BackButton("Shelf", onBack) }
+        else Spacer(Modifier.height(28.dp))
+
+        if (unfolded) {
+            // Unfolded: menu on the left, the chosen page on the right.
+            Row(Modifier.fillMaxSize()) {
+                menu(Modifier.weight(0.44f))
+                Box(Modifier.width(1.dp).fillMaxHeight().padding(bottom = clearance).background(AppColors.Border))
+                Crossfade(targetState = shown ?: MeSection.Appearance, modifier = Modifier.weight(0.56f), label = "me page") { s ->
+                    MeSubPage(s, showBack = false, onBack = {}, start = 14.dp, end = sidePad, clearance = clearance) { pageContent(s) }
+                }
+            }
+        } else {
+            // Folded: the sub page slides in from the right, over the menu.
+            AnimatedContent(
+                targetState = current,
+                transitionSpec = {
+                    val glide = spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                    if (targetState != null) ContentTransform(
+                        slideInHorizontally(glide) { it },
+                        slideOutHorizontally(glide) { -it / 4 } + fadeOut(),
+                        targetContentZIndex = 1f,
+                    ) else ContentTransform(
+                        slideInHorizontally(glide) { -it / 4 } + fadeIn(),
+                        slideOutHorizontally(glide) { it },
+                        targetContentZIndex = -1f,
+                    )
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "me sub page",
+            ) { s ->
+                if (s == null) menu(Modifier.fillMaxSize())
+                else MeSubPage(s, showBack = true, onBack = { open = null }, start = sidePad, end = sidePad, clearance = clearance) { pageContent(s) }
             }
         }
     }
@@ -487,7 +602,7 @@ private fun OfflineArtSection(
     onUseMobileData: (Boolean) -> Unit,
     onDownloadAgain: () -> Unit,
 ) {
-    SettingsGroup(label = "Offline artwork") {
+    SettingsGroup {
         // Binder cards save on any connection, so they only ever wait for internet.
         ArtProgress(
             "Cards in your binders",
@@ -654,7 +769,7 @@ private fun CardBackRow(onOpen: () -> Unit) {
 private fun ResetAnimationsSection() {
     val context = LocalContext.current
     var done by rememberSaveable { mutableStateOf(false) }
-    SettingsGroup(label = "Fix problems") {
+    SettingsGroup {
         SettingsRow(
             title = "Reset animations",
             subtitle = if (done) "Done."
@@ -692,5 +807,94 @@ private fun AboutCard(version: String) {
             Text("PokeBinder", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = AppColors.Ink)
             Text("Version $version", style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted)
         }
+    }
+}
+
+/** The six rows on the Me menu; each opens its own page. */
+private enum class MeSection(val title: String, val intro: String, val icon: Int) {
+    Binders("Your binders", "Tap a binder to change its name, colour, size, cover and page pattern.", R.drawable.ic_tab_binders),
+    Offline("Offline artwork", "Card pictures saved on this phone, so binders look right without internet.", R.drawable.ic_image),
+    Backups("Backups", "One file with every binder, page and photo.", R.drawable.ic_download),
+    Appearance("Appearance", "How the whole app looks on this phone.", R.drawable.ic_brush),
+    Updates("App updates", "Which version you have and how updates download.", R.drawable.ic_info),
+    Fixes("Fix problems", "Only needed if something looks wrong.", R.drawable.ic_restore),
+}
+
+/** One sub page of Me: a "Me" back button (folded only), a big title, a line about it, then its settings. */
+@Composable
+private fun MeSubPage(
+    section: MeSection,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    start: androidx.compose.ui.unit.Dp,
+    end: androidx.compose.ui.unit.Dp,
+    clearance: androidx.compose.ui.unit.Dp,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().then(if (showBack) Modifier.windowBackground() else Modifier)
+            .verticalScroll(rememberScrollState()).navigationBarsPadding()
+            .padding(start = start, end = end, top = 8.dp, bottom = 16.dp + clearance),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (showBack) BackButton("Me", onBack) else Spacer(Modifier.height(4.dp))
+        Text(
+            section.title,
+            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, lineHeight = 40.sp),
+            modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
+        )
+        Text(section.intro, style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp))
+        content()
+    }
+}
+
+/** Small accent "New" pill, shown when an app update is waiting. */
+@Composable
+private fun NewBadge() {
+    Text(
+        "New",
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+        modifier = Modifier.clip(AppShapes.Pill).background(AppColors.Accent).padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+/** The ">" at the end of a menu row (drawn by hand when the row also has a badge). */
+@Composable
+private fun MenuChevron() {
+    Spacer(Modifier.width(8.dp))
+    Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = AppColors.Muted, modifier = Modifier.size(18.dp))
+}
+
+/** How much of the offline artwork is saved, counting Missing cards only when they're switched on. */
+private fun artFraction(art: OfflineArtStatus): Float {
+    val total = art.binderTotal + if (art.saveMissing) art.missingTotal else 0
+    val saved = art.binderSaved + if (art.saveMissing) art.missingSaved else 0
+    return if (total == 0) 1f else saved.toFloat() / total
+}
+
+/** "All 649 saved · 14 MB" or "212 of 649 saved · 11 MB" under the Offline artwork row. */
+private fun artSummary(art: OfflineArtStatus): String {
+    val total = art.binderTotal + if (art.saveMissing) art.missingTotal else 0
+    val saved = art.binderSaved + if (art.saveMissing) art.missingSaved else 0
+    val count = when {
+        total == 0 -> "Nothing to save"
+        saved >= total -> "All $total saved"
+        else -> "$saved of $total saved"
+    }
+    return "$count · ${megabytes(art.bytes)}"
+}
+
+/** A thin foil progress bar (Offline artwork). */
+@Composable
+private fun ArtBar(fraction: Float) {
+    val shown by animateFloatAsState(fraction, tween(600), label = "art bar")
+    Spacer(Modifier.height(4.dp))
+    Box(Modifier.fillMaxWidth().height(5.dp).clip(AppShapes.Pill).background(AppColors.Surface2)) {
+        Box(
+            Modifier.fillMaxWidth(shown.coerceIn(0f, 1f)).height(5.dp).clip(AppShapes.Pill)
+                .drawBehind { drawRect(holoBrush(size.width)) },
+        )
     }
 }
