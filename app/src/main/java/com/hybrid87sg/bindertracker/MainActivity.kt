@@ -784,7 +784,7 @@ private fun App(
                         },
                     ) {
                     // The card backs in empty pockets can take on the binder's colour.
-                    CompositionLocalProvider(LocalScreenAnimationScope provides this, LocalBinderColor provides colorFromHex(b.colorHex)) {
+                    CompositionLocalProvider(LocalScreenAnimationScope provides this@composable, LocalBinderColor provides colorFromHex(b.colorHex)) {
                     PageScreen(
                         binderName = b.name,
                         pageNumber = if (index >= 0) index + 1 else number,
