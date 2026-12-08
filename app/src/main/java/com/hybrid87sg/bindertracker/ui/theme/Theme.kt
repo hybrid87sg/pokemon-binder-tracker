@@ -279,7 +279,7 @@ private val typography = Typography().let { t ->
         displayMedium = t.displayMedium.copy(fontFamily = DisplayFont),
         displaySmall = t.displaySmall.copy(fontFamily = DisplayFont),
         // The big page titles ("My binders", "Me"): large and tight, like current Android apps.
-        headlineLarge = headline.copy(fontSize = 38.sp, lineHeight = 42.sp, letterSpacing = (-0.03).em),
+        headlineLarge = headline.copy(fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.03).em),
         headlineMedium = headline.copy(fontSize = 28.sp, lineHeight = 32.sp),
         headlineSmall = headline.copy(fontSize = 24.sp, lineHeight = 28.sp),
         titleLarge = headline.copy(fontSize = 20.sp, lineHeight = 26.sp),

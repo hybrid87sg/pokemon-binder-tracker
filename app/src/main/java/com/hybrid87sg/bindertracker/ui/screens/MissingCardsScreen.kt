@@ -603,8 +603,8 @@ internal fun Tile(e: Checklist.Entry, pop: Boolean = true, index: Int = 0, colum
             if (!e.owned) {
                 Text(
                     e.card.number,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     maxLines = 1,
                     modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
@@ -613,31 +613,21 @@ internal fun Tile(e: Checklist.Entry, pop: Boolean = true, index: Int = 0, colum
                 )
             }
         }
-        Text(e.card.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(e.card.name, style = MaterialTheme.typography.labelSmall, color = AppColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** The dashed "still to find" card: big number, rarity mark underneath. */
 @Composable
 private fun MissingOutline(card: Card, modifier: Modifier = Modifier) {
-    val dash = AppColors.DashedBorder
     Box(
-        modifier.aspectRatio(CARD_ASPECT).clip(RoundedCornerShape(6.dp)).background(AppColors.Surface2)
-            .drawBehind {
-                val w = 1.5.dp.toPx()
-                drawRoundRect(
-                    color = dash,
-                    topLeft = Offset(w / 2, w / 2),
-                    size = Size(size.width - w, size.height - w),
-                    cornerRadius = CornerRadius(6.dp.toPx()),
-                    style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
-                )
-            },
+        // 2026-12 tidy: a soft tinted card shape, no dashed outline.
+        modifier.aspectRatio(CARD_ASPECT).clip(RoundedCornerShape(8.dp)).background(AppColors.Surface2),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(card.number, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AppColors.Muted, maxLines = 1)
-            if (card.rarity.isNotEmpty()) Text(rarityMark(card.rarity), fontSize = 10.sp, color = AppColors.Muted)
+            if (card.rarity.isNotEmpty()) Text(rarityMark(card.rarity), fontSize = 12.sp, color = AppColors.Muted)
         }
     }
 }

@@ -178,7 +178,7 @@ internal fun FilterMatchBar(here: Int, total: Int, onNext: (() -> Unit)?) {
         )
         val can = onNext != null
         Text(
-            if (can) "Next match ›" else if (total == 0) "No matches" else "No other pages",
+            if (can) "Next match" else if (total == 0) "No matches" else "No other pages",
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (can) OnNeon else AppColors.Muted,
@@ -321,7 +321,7 @@ internal fun BoxScope.FilterMenu(
                 } else {
                 if (choice.active) {
                     Text(
-                        "‹ Back to your filters", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppColors.AccentText,
+                        "Back to your filters", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppColors.AccentText,
                         modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { adding = false }.padding(vertical = 6.dp),
                     )
                 }

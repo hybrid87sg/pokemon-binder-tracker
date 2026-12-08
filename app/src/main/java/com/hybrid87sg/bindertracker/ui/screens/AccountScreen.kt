@@ -60,8 +60,6 @@ import androidx.compose.ui.unit.dp
 import com.hybrid87sg.bindertracker.R
 import com.hybrid87sg.bindertracker.auth.AppUser
 import com.hybrid87sg.bindertracker.ui.components.BackButton
-import com.hybrid87sg.bindertracker.ui.components.Eyebrow
-import com.hybrid87sg.bindertracker.ui.components.StatTile
 import com.hybrid87sg.bindertracker.ui.components.holoBrush
 import com.hybrid87sg.bindertracker.ui.components.pressSquish
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -339,12 +337,13 @@ fun AccountScreen(
         ) {
             Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // Sign out sits up here, top right, well away from where thumbs usually tap.
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { Eyebrow("Trainer profile") }
+                // (2026-12 tidy: no eyebrow; your profile is the top of the page.)
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1f))
                     if (user.isLocalOnly) SignInPill(onSignOut)
                     else SignOutPill { confirmSignOut = true }
                 }
-                Text(if (showBack) "Account" else "Me", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 44.sp, lineHeight = 46.sp))
+                if (showBack) Text("Account", style = MaterialTheme.typography.headlineLarge)
             }
             ProfileCard(user, stats, syncActive, syncProblem)
             listOf(
@@ -359,7 +358,7 @@ fun AccountScreen(
                             subtitle = summary(s),
                             icon = s.icon,
                             onClick = { open = s },
-                            containerColor = if (unfolded && s == shown) AppColors.Tonal else AppColors.Group,
+                            containerColor = if (unfolded && s == shown) AppColors.Tonal else Color.Transparent,
                             // A waiting update gets a badge, so it isn't missed now it's tucked away.
                             trailing = if (s == MeSection.Updates && newer != null) { { NewBadge(); MenuChevron() } } else null,
                             below = if (s == MeSection.Offline && offlineArt != null) { { ArtBar(artFraction(offlineArt)) } } else null,
@@ -503,51 +502,38 @@ private fun SignOutSheet(onSignOut: () -> Unit, onStay: () -> Unit) {
 /** The big rounded card at the top: your picture, name and collection totals. */
 @Composable
 private fun ProfileCard(user: AppUser, stats: CollectionStats?, syncActive: Boolean, syncProblem: String?) {
+    // 2026-12 tidy: no card around it, just your foil picture, name and where your binders are kept.
     Column(
-        Modifier.fillMaxWidth()
-            .shadow(10.dp, AppShapes.Large, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
-            .clip(AppShapes.Large)
-            .background(AppColors.Surface)
-            // A soft blur of holo foil glowing from the top-right corner.
-            .drawBehind {
-                drawCircle(
-                    Brush.radialGradient(
-                        AppColors.Holo.map { it.copy(alpha = 0.30f) } + Color.Transparent,
-                        center = Offset(size.width * 0.92f, 0f), radius = size.width * 0.55f,
-                    ),
-                    radius = size.width * 0.55f, center = Offset(size.width * 0.92f, 0f),
-                )
-            }
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                // A holo "cookie" (one of the playful Material 3 Expressive shapes).
-                Modifier.size(60.dp).clip(com.hybrid87sg.bindertracker.ui.components.CookieShape).drawBehind { drawRect(holoBrush(size.width)) },
+                Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape).drawBehind { drawRect(holoBrush(size.width)) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(R.drawable.ic_person), contentDescription = null, tint = AppColors.Black, modifier = Modifier.size(28.dp))
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (user.isLocalOnly) {
-                    Text("Not signed in", style = MaterialTheme.typography.titleLarge)
-                    Text("Using this phone only", style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted)
+                    Text("Not signed in", style = MaterialTheme.typography.headlineSmall, color = AppColors.Ink)
+                    Text("Using this phone only", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal), color = AppColors.Muted)
                 } else {
-                    Text(user.name ?: "Signed in with Google", style = MaterialTheme.typography.titleLarge)
-                    user.email?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted) }
+                    Text(user.name ?: "Signed in with Google", style = MaterialTheme.typography.headlineSmall, color = AppColors.Ink)
+                    user.email?.let { Text(it, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal), color = AppColors.Muted) }
+                }
+                // Your totals as one quiet line (they were three tiles).
+                stats?.let { st ->
+                    Text(
+                        "${st.cards} ${if (st.cards == 1) "card" else "cards"} · ${st.pages} ${if (st.pages == 1) "page" else "pages"} · ${st.binders} ${if (st.binders == 1) "binder" else "binders"}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                        color = AppColors.Muted,
+                    )
                 }
             }
         }
         SyncStrip(user, syncActive, syncProblem)
-        stats?.let { st ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatTile("${st.cards}", if (st.cards == 1) "card" else "cards", Modifier.weight(1f), delayMillis = 200)
-                StatTile("${st.pages}", if (st.pages == 1) "page" else "pages", Modifier.weight(1f), delayMillis = 200)
-                StatTile("${st.binders}", if (st.binders == 1) "binder" else "binders", Modifier.weight(1f), delayMillis = 200)
-            }
-        }
     }
 }
 
@@ -561,7 +547,7 @@ private fun SyncStrip(user: AppUser, syncActive: Boolean, syncProblem: String?) 
     val tint = if (problem) AppColors.Danger else AppColors.OnTonal
     Row(
         Modifier.fillMaxWidth().clip(AppShapes.Medium)
-            .background(if (problem) AppColors.Danger.copy(alpha = 0.14f) else AppColors.Tonal)
+            .background(if (problem) AppColors.Danger.copy(alpha = 0.14f) else AppColors.Surface)
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
@@ -793,7 +779,7 @@ private fun ResetAnimationsSection() {
 @Composable
 private fun AboutCard(version: String) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(AppColors.Group).padding(14.dp)
+        Modifier.fillMaxWidth().clip(AppShapes.Large).background(AppColors.Surface).padding(16.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -840,7 +826,7 @@ private fun MeSubPage(
         if (showBack) BackButton("Me", onBack) else Spacer(Modifier.height(4.dp))
         Text(
             section.title,
-            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, lineHeight = 40.sp),
+            style = MaterialTheme.typography.headlineLarge,
             modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
         )
         Text(section.intro, style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp))

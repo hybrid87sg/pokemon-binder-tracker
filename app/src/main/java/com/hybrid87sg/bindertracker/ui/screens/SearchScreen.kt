@@ -1,5 +1,7 @@
 package com.hybrid87sg.bindertracker.ui.screens
 
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 import com.hybrid87sg.bindertracker.ui.theme.appBackground
 import com.hybrid87sg.bindertracker.data.SearchFilter
 import com.hybrid87sg.bindertracker.data.SearchFilterCounts
@@ -230,32 +232,30 @@ fun SearchScreen(
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().appBackground().statusBarsPadding().imePadding()) {
         if (showBack) Box(Modifier.padding(start = 12.dp, top = 12.dp)) { BackButton(backLabel, onBack) }
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = if (showBack) 8.dp else 28.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (!showBack) com.hybrid87sg.bindertracker.ui.components.Eyebrow("Find any card")
-                Text(title, style = if (showBack) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge)
-            }
+        // 2026-12 tidy: 20dp sides, the title on its own (no eyebrow), a white search pill.
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = if (showBack) 8.dp else 56.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = if (showBack) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge, color = AppColors.Ink)
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
                 // A tall filled search pill with no outline (Material 3 search bar look).
-                placeholder = { Text("Card name or number, e.g. Pikachu") },
+                placeholder = { Text("Name or number") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 // A rounded search pill with a magnifying glass (2026 refresh).
                 shape = com.hybrid87sg.bindertracker.ui.theme.AppShapes.Pill,
                 leadingIcon = { com.hybrid87sg.bindertracker.ui.components.SmallIcon(com.hybrid87sg.bindertracker.R.drawable.ic_search, AppColors.Muted, size = 22.dp) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = AppColors.Tonal,
+                    unfocusedContainerColor = AppColors.Surface,
                     focusedContainerColor = AppColors.Surface,
                     unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                     focusedBorderColor = AppColors.AccentText,
-                    unfocusedPlaceholderColor = AppColors.OnTonal.copy(alpha = 0.75f),
+                    unfocusedPlaceholderColor = AppColors.Muted,
                 ),
                 trailingIcon = if (searching) {
                     { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
                 } else null,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).focusRequester(focus),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRequester(focus),
             )
             // Quick filters as one-tap chips under the search bar. The chosen ones turn into pills.
             if (searchFilter != null && status.count > 0) {
@@ -272,9 +272,9 @@ fun SearchScreen(
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             // With the Filter button, leave room so it doesn't cover the last card.
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (searchFilter != null) 72.dp else 0.dp)),
-            // Results sit in rounded groups with thin 2dp gaps (Material 3 Expressive lists).
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (searchFilter != null) 72.dp else 0.dp)),
+            // 2026-12 tidy: results are plain rows on the background (no boxes or lines), spaced apart.
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             when {
                 status.count == 0 -> item { IndexEmptyState(status, onRefreshIndex) }
@@ -323,9 +323,9 @@ fun SearchScreen(
                                 browsing -> "${results.size} ${if (results.size == 1) "card matches" else "cards match"} · $filterCount filter${if (filterCount == 1) "" else "s"} on"
                                 else -> "${results.size} ${if (results.size == 1) "card matches" else "cards match"}"
                             },
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.labelMedium,
                             color = AppColors.Muted,
-                            modifier = Modifier.padding(bottom = 6.dp),
+                            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
                         )
                     }
                     if (mine.isNotEmpty()) {
@@ -564,12 +564,10 @@ private fun PickerRow(name: String, selected: Boolean, bold: Boolean = false, on
 @Composable
 private fun SectionLabel(text: String) {
     Text(
-        text.uppercase(),
+        text,
         style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.8.sp,
         color = AppColors.Muted,
-        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 8.dp),
+        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp),
     )
 }
 
@@ -599,18 +597,15 @@ private fun QuickChips(filter: com.hybrid87sg.bindertracker.data.SearchFilter, o
 
 @Composable
 private fun QuickChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val corner by androidx.compose.animation.core.animateDpAsState(
-        if (selected) 20.dp else 10.dp, com.hybrid87sg.bindertracker.ui.components.expressiveSpring(), label = "chip",
-    )
-    val shape = RoundedCornerShape(corner)
+    // 2026-12 tidy: soft pills. Chosen = pale accent with deep accent words; the rest = a light tint.
+    val shape = com.hybrid87sg.bindertracker.ui.theme.AppShapes.Pill
     Text(
         text,
         style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-        color = if (selected) AppColors.White else AppColors.Ink,
+        color = if (selected) AppColors.OnTonal else AppColors.Muted,
         maxLines = 1,
         modifier = Modifier.clip(shape)
-            .background(if (selected) AppColors.Accent else AppColors.Group)
+            .background(if (selected) AppColors.Tonal else AppColors.Surface2)
             .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.Checkbox, onClick = onClick)
             .heightIn(min = 40.dp)
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -624,8 +619,8 @@ private fun CardRow(card: Card, place: String? = null, shape: androidx.compose.u
     val inT = rememberPlayOnce(dealIndex >= 0, delayMillis = dealIndex.coerceIn(0, 12) * 45, durationMillis = 480)
     Surface(
         onClick = onClick,
-        shape = shape,
-        color = AppColors.Group,
+        shape = com.hybrid87sg.bindertracker.ui.theme.AppShapes.Medium,
+        color = androidx.compose.ui.graphics.Color.Transparent,
         modifier = Modifier.fillMaxWidth().graphicsLayer {
             val p = inT.value
             if (p < 1f) {
@@ -634,23 +629,23 @@ private fun CardRow(card: Card, place: String? = null, shape: androidx.compose.u
             }
         },
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CardImage(
                 card.thumbnailUrl, contentDescription = null,
-                modifier = Modifier.width(44.dp).graphicsLayer {
+                modifier = Modifier.width(40.dp).graphicsLayer {
                     val p = inT.value
                     if (p < 1f) {
                         translationX = -(1f - p) * 40.dp.toPx()
                         rotationZ = -(1f - p) * 14f
                     }
                 },
-                corner = 4.dp, backupUrl = card.thumbnailBackupUrl, cardId = card.id)
-            Spacer(Modifier.width(14.dp))
+                corner = 6.dp, backupUrl = card.thumbnailBackupUrl, cardId = card.id)
+            Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text(card.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(card.name, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "${card.setName} · #${card.number}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
                     color = AppColors.Muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -658,14 +653,22 @@ private fun CardRow(card: Card, place: String? = null, shape: androidx.compose.u
                 if (place != null) {
                     Text(
                         place,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall,
                         color = AppColors.AccentText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp).clip(RoundedCornerShape(50))
-                            .background(AppColors.Surface2).padding(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(top = 2.dp),
                     )
+                }
+            }
+            if (place != null) {
+                // A small green tick: you have this card.
+                Box(
+                    Modifier.padding(start = 12.dp).size(24.dp).clip(androidx.compose.foundation.shape.CircleShape).background(AppColors.Success)
+                        .semantics { contentDescription = "In your binders" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(com.hybrid87sg.bindertracker.R.drawable.ic_check), contentDescription = null, tint = AppColors.White, modifier = Modifier.size(14.dp))
                 }
             }
         }

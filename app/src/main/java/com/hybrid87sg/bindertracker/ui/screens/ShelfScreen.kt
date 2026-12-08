@@ -48,12 +48,8 @@ import com.hybrid87sg.bindertracker.ui.components.holoBrush
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
-import com.hybrid87sg.bindertracker.ui.components.Eyebrow
-import com.hybrid87sg.bindertracker.ui.components.GroupButton
-import com.hybrid87sg.bindertracker.ui.components.IconButtonGroup
 import androidx.compose.foundation.layout.heightIn
 import com.hybrid87sg.bindertracker.ui.components.Motion
-import com.hybrid87sg.bindertracker.ui.components.StatTile
 import com.hybrid87sg.bindertracker.ui.components.arrive
 import com.hybrid87sg.bindertracker.ui.components.pressSquish
 import androidx.compose.foundation.shape.CircleShape
@@ -92,6 +88,12 @@ import com.hybrid87sg.bindertracker.ui.components.SpineArt
 import com.hybrid87sg.bindertracker.ui.components.colorFromHex
 import com.hybrid87sg.bindertracker.ui.components.verticalText
 import com.hybrid87sg.bindertracker.ui.theme.AppColors
+import com.hybrid87sg.bindertracker.ui.theme.AppShapes
+import com.hybrid87sg.bindertracker.ui.components.HoloBar
+import com.hybrid87sg.bindertracker.ui.components.leatherCover
+import com.hybrid87sg.bindertracker.ui.components.ColorMath
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
@@ -293,49 +295,25 @@ fun ShelfScreen(
         )
     }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        // Header: small eyebrow with the buttons joined in one strip on the right,
-        // and the big title underneath (2026 refresh).
-        val headerConfig = androidx.compose.ui.platform.LocalConfiguration.current
-        val headerWide = headerConfig.screenWidthDp >= 600 && headerConfig.screenHeightDp >= 480
-        val headerButtons = buildList {
-            if (onSearch != null) add(GroupButton(R.drawable.ic_search, "Search cards", onClick = onSearch))
-            if (onJoin != null) add(GroupButton(R.drawable.ic_qr, "Scan or share a binder code", onClick = { qrMenu = true }))
-            if (onLookChange != null) add(GroupButton(R.drawable.ic_edit, "Edit shelf", onClick = { editing = true }))
-            else if (onEditShelf != null) add(GroupButton(R.drawable.ic_edit, "Edit shelf", onClick = onEditShelf))
-            if (onOpenAccount != null) add(GroupButton(R.drawable.ic_person, "Account", onClick = onOpenAccount))
-        }
+        // Header (2026-12 tidy): a plain top row with the QR button, the title, then the
+        // totals (a summary card in List view, one quiet line in Cover view) and the
+        // List / Covers switch.
         Column(
-            headerFade.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            headerFade.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp),
         ) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Eyebrow("Your collection", Modifier.weight(1f))
-                if (headerButtons.isNotEmpty()) Box {
-                    IconButtonGroup(headerButtons)
-                    if (onJoin != null) {
-                        QrMenu(
-                            expanded = qrMenu,
-                            onDismiss = { qrMenu = false },
-                            onScan = { qrMenu = false; onJoin() },
-                            onShare = onShare?.let { { qrMenu = false; pickingShare = true } },
-                        )
-                    }
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                if (onJoin != null) Box {
+                    PlainIconButton(R.drawable.ic_qr, "Scan or share a binder code") { qrMenu = true }
+                    QrMenu(
+                        expanded = qrMenu,
+                        onDismiss = { qrMenu = false },
+                        onScan = { qrMenu = false; onJoin() },
+                        onShare = onShare?.let { { qrMenu = false; pickingShare = true } },
+                    )
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // A bigger, bolder title (Material 3 Expressive).
-                Text("My binders", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 44.sp, lineHeight = 46.sp), maxLines = 1, modifier = Modifier.weight(1f))
-            }
-            // Spine side / Cover side as one joined button group.
-            if (onLookChange != null && binders.isNotEmpty()) {
-                val views = listOf(com.hybrid87sg.bindertracker.data.ShelfView.Spine, com.hybrid87sg.bindertracker.data.ShelfView.Cover)
-                com.hybrid87sg.bindertracker.ui.components.ButtonGroup(
-                    options = listOf("Spine side", "Cover side"),
-                    selected = views.indexOf(look.view).coerceAtLeast(0),
-                    onSelect = { i -> if (views[i] != look.view) onLookChange(look.copy(view = views[i])) },
-                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
-                )
-            }
+            Text("My binders", style = MaterialTheme.typography.headlineLarge, color = AppColors.Ink, maxLines = 1)
         }
 
         if (notice != null) {
@@ -349,32 +327,33 @@ fun ShelfScreen(
 
         // Totals: cards in pockets, binders, and how full they are overall.
         val statsIn = arrive(playIntro, durationMillis = Motion.Medium)
-        Row(
-            headerFade.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
-                .graphicsLayer { alpha = statsIn; translationY = (1f - statsIn) * 12.dp.toPx() },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            StatTile("$cards", if (cards == 1) "card" else "cards", Modifier.weight(1f), delayMillis = 150)
-            StatTile("${binders.size}", if (binders.size == 1) "binder" else "binders", Modifier.weight(1f), delayMillis = 150)
-            StatTile("${if (pockets == 0) 0 else cards * 100 / pockets}%", "filled", Modifier.weight(1f), delayMillis = 150)
-        }
-        Text(
-            if (binders.isEmpty()) "No binders yet · add your first one" else "Tap to open, hold to edit",
-            style = MaterialTheme.typography.bodyMedium,
-            color = AppColors.Muted,
-            modifier = headerFade.padding(start = 20.dp, end = 20.dp, top = 6.dp)
+        val filledPercent = if (pockets == 0) 0 else cards * 100 / pockets
+        Column(
+            headerFade.fillMaxWidth().padding(horizontal = 20.dp)
+                .graphicsLayer { alpha = statsIn; translationY = (1f - statsIn) * 12.dp.toPx() }
                 .onGloballyPositioned { headerBottom = it.boundsInWindow().bottom },
-        )
+        ) {
+            if (binders.isEmpty()) {
+                Text("No binders yet. Tap + to add your first one.", style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted, modifier = Modifier.padding(top = 6.dp))
+            } else if (coverSide) {
+                TotalsLine(cards, binders.size, filledPercent, Modifier.padding(top = 4.dp, bottom = 16.dp))
+            } else {
+                TotalsCard(cards, binders.size, filledPercent, if (pockets == 0) 0f else cards.toFloat() / pockets, Modifier.padding(top = 12.dp, bottom = 16.dp))
+            }
+            if (onLookChange != null && binders.isNotEmpty()) {
+                ViewSwitch(look.view, onPick = { onLookChange(look.copy(view = it)) }, modifier = Modifier.padding(bottom = 4.dp))
+            }
+        }
 
         if (!use3D && coverSide) {
             // Cover side: the binders' front covers in a grid, with name and count under each.
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (wide) 0.dp else NewBinderClearance)),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (wide) 0.dp else NewBinderClearance)),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 itemsIndexed(coverRows) { rowIndex, row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         row.forEachIndexed { i, b ->
                             val order = rowIndex * (if (wide) 4 else 2) + i
                             val inT = arrive(playIntro, delayMillis = 80 + order * 70, durationMillis = 460)
@@ -397,133 +376,62 @@ fun ShelfScreen(
                 }
             }
         } else if (!use3D) {
-        // LazyColumn only builds the rows that are on screen, so a shelf
-        // with many binders still scrolls smoothly.
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (wide) 0.dp else NewBinderClearance)),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
-        ) {
-            itemsIndexed(rows) { rowIndex, row ->
-                // Each shelf is a soft box the gradient shows through, shaded at the top like a real shelf.
-                Column(
-                    Modifier.padding(horizontal = 12.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(AppColors.ShelfBackground.copy(alpha = 0.7f))
-                        .drawBehind {
-                            drawRect(
-                                Brush.verticalGradient(listOf(AppColors.Shadow.copy(alpha = AppColors.Shadow.alpha * 0.6f), Color.Transparent), endY = 18.dp.toPx()),
-                            )
-                        }
-                        .padding(top = 16.dp),
-                ) {
-                    BoxWithConstraints(Modifier.fillMaxWidth().height(SpineHeight).padding(horizontal = 12.dp)) {
-                    val setup = shelfSetup(look, maxWidth, perRow)
-                    Row(
-                        Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(setup.gap),
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        // Covers on the left stick out past the first binder, so leave room for them.
-                        if (setup.turn != null && !look.coversOnRight) Spacer(Modifier.width((setup.reach - setup.gap).coerceAtLeast(0.dp)))
-                        row.forEachIndexed { i, item ->
-                            // Each binder slides up onto the shelf, one after another.
-                            val order = rowIndex * perRow + i
-                            val inT = arrive(playIntro, delayMillis = 80 + order * 70, durationMillis = 460)
-                            val slide = Modifier
-                                // The binder nearer you stands in front of its neighbour's cover.
-                                .zIndex(if (look.coversOnRight) i.toFloat() else -i.toFloat())
-                                .graphicsLayer {
-                                    // (Hidden while it's flying off to open, or back onto the shelf.)
-                                    alpha = if (item is ShelfItem.BinderItem && com.hybrid87sg.bindertracker.ui.components.BinderOpen.hides(item.binder.id)) 0f else inT
-                                    translationY = (1f - inT) * 48.dp.toPx()
-                                    // Fade without an off-screen picture, so the cover isn't cut off.
-                                    compositingStrategy = CompositingStrategy.ModulateAlpha
-                                }
-                            when (item) {
-                                is ShelfItem.BinderItem -> Box(slide) {
-                                    BinderSpine(
-                                        item.binder,
-                                        fill = fill[item.binder.id]?.fraction ?: 0f,
-                                        grow = inT,
-                                        setup = setup,
-                                        cover = coverLook(item.binder.name, item.binder.colorHex, coverBitmaps[item.binder.id], covers[item.binder.id], item.binder.coverTexture),
-                                        onClick = { openFromShelf(item.binder, true) },
-                                        onPlaced = { spots[item.binder.id] = it },
-                                        // Hold: Edit binder, for binders you can edit.
-                                        onLongClick = { if (item.binder.canEdit) onEditBinder(item.binder) },
-                                        picture = coverBitmaps[item.binder.id],
-                                    )
-                                    missing[item.binder.id]?.takeIf { it.total > 0 }?.let { p ->
-                                        MissingBadge(p.missing, pop = inT, modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-8).dp))
-                                    }
-                                }
-                                ShelfItem.AddItem -> AddBinderSpine(
-                                    onAddBinder,
-                                    // Stand clear of the last binder's cover.
-                                    slide.padding(start = if (setup.turn != null && look.coversOnRight) setup.reach else 0.dp),
-                                    width = setup.spineWidth,
-                                    height = setup.spineHeight,
-                                )
-                            }
-                        }
-                    }
-                    }
-                    ShelfPlank(sideMargin = 0.dp)
+            // List view (2026-12 tidy): a short strip of spines, then one row per binder.
+            // LazyColumn only builds the rows that are on screen, so many binders still scroll smoothly.
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (wide) 0.dp else NewBinderClearance)),
+            ) {
+                if (binders.isNotEmpty()) item(key = "strip") {
+                    SpineStrip(
+                        binders = binders,
+                        playIntro = playIntro,
+                        pictures = coverBitmaps,
+                        onPlaced = { id, r -> spots[id] = r },
+                        onOpen = { openFromShelf(it, true) },
+                        onEdit = { if (it.canEdit) onEditBinder(it) },
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
+                itemsIndexed(binders, key = { _, b -> b.id }) { i, b ->
+                    val inT = arrive(playIntro, delayMillis = 120 + i * 60, durationMillis = 420)
+                    BinderRow(
+                        binder = b,
+                        fill = fill[b.id],
+                        missing = missing[b.id]?.takeIf { it.total > 0 },
+                        inT = inT,
+                        onClick = { openFromShelf(b, true) },
+                        onLongClick = { if (b.canEdit) onEditBinder(b) },
+                    )
+                }
+                if (wide) item(key = "add") {
+                    TextButtonRow("Add a binder", onAddBinder)
                 }
             }
-        }
         }
     }
         // Folded: a big floating "New binder" button above the tab bar (Material 3 Expressive
         // extended button). Unfolded, the + on the side rail does this.
         if (!wide && !editing) {
             val press = remember { MutableInteractionSource() }
-            // Its corners get tighter while pressed, then spring back.
-            val fabPressed by press.collectIsPressedAsState()
-            val fabCorner by androidx.compose.animation.core.animateDpAsState(
-                if (fabPressed) 12.dp else 20.dp, com.hybrid87sg.bindertracker.ui.components.expressiveSpring(), label = "fabCorner",
-            )
-            androidx.compose.material3.ExtendedFloatingActionButton(
+            androidx.compose.material3.FloatingActionButton(
                 onClick = onAddBinder,
                 interactionSource = press,
-                shape = RoundedCornerShape(fabCorner),
+                shape = AppShapes.Medium,
                 containerColor = AppColors.Accent,
                 contentColor = AppColors.White,
-                icon = { Icon(painterResource(R.drawable.ic_plus), contentDescription = null, modifier = Modifier.size(22.dp)) },
-                text = { Text("New binder", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
                 modifier = Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + 12.dp)
+                    .padding(end = 20.dp, bottom = com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + 12.dp)
                     .navigationBarsPadding()
+                    .size(56.dp)
                     .then(headerFade)
-                    .pressSquish(press),
-            )
+                    .pressSquish(press)
+                    .semantics { contentDescription = "New binder" },
+            ) {
+                Icon(painterResource(R.drawable.ic_plus), contentDescription = null, modifier = Modifier.size(24.dp))
+            }
         }
 
-        // Edit shelf: a sheet over the bottom of the shelf, or a panel on the right when unfolded.
-        if (onLookChange != null && (editing || editIn > 0.001f)) {
-            val shape = if (wide) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-            val clearance = com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current
-            EditShelfSheet(
-                look = look,
-                onChange = onLookChange,
-                onDone = { editing = false },
-                wide = wide,
-                bottomPadding = if (wide) 0.dp else clearance,
-                modifier = (if (wide) {
-                    Modifier.align(Alignment.TopEnd).statusBarsPadding()
-                        .padding(top = 8.dp, end = 16.dp, bottom = 16.dp + clearance)
-                        .width(SheetWidth).fillMaxSize()
-                        .graphicsLayer { translationX = (1f - editIn) * (size.width + 24.dp.toPx()) }
-                } else {
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheetHeight(screenH))
-                        .graphicsLayer { translationY = (1f - editIn) * size.height * 1.05f }
-                })
-                    .shadow(16.dp, shape, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
-                    .clip(shape)
-                    .background(AppColors.Surface),
-            )
-        }
     }
 }
 
@@ -536,31 +444,199 @@ private val SheetWidth = 340.dp
 /** How tall Edit shelf is when it sits at the bottom (phone folded): just its contents, at most 60% of the screen. */
 private fun sheetHeight(screenH: androidx.compose.ui.unit.Dp) = minOf(screenH * 0.6f, 460.dp)
 
-/** The Spines / Covers switch in the corner of the 3D shelf. */
+/** The List / Covers switch under the title: two words on a soft tinted pill; the chosen one sits on a raised white pill. */
 @Composable
-private fun ViewPill(view: com.hybrid87sg.bindertracker.data.ShelfView, onPick: (com.hybrid87sg.bindertracker.data.ShelfView) -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        shape = RoundedCornerShape(percent = 50),
-        color = AppColors.Surface,
-        shadowElevation = 3.dp,
-        modifier = modifier,
+private fun ViewSwitch(view: com.hybrid87sg.bindertracker.data.ShelfView, onPick: (com.hybrid87sg.bindertracker.data.ShelfView) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.clip(AppShapes.Pill).background(AppColors.Surface2).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Row(Modifier.padding(3.dp)) {
-            for ((v, label) in listOf(com.hybrid87sg.bindertracker.data.ShelfView.Spine to "Spines", com.hybrid87sg.bindertracker.data.ShelfView.Cover to "Covers")) {
-                val picked = v == view
-                val press = remember { MutableInteractionSource() }
+        for ((v, label) in listOf(com.hybrid87sg.bindertracker.data.ShelfView.Spine to "List", com.hybrid87sg.bindertracker.data.ShelfView.Cover to "Covers")) {
+            val picked = v == view
+            val press = remember { MutableInteractionSource() }
+            Box(
+                Modifier.heightIn(min = 36.dp).pressSquish(press)
+                    .then(if (picked) Modifier.shadow(1.dp, AppShapes.Pill, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow) else Modifier)
+                    .clip(AppShapes.Pill)
+                    .background(if (picked) AppColors.Surface else Color.Transparent)
+                    .clickable(interactionSource = press, indication = androidx.compose.material3.ripple()) { if (!picked) onPick(v) }
+                    .semantics { selected = picked; role = androidx.compose.ui.semantics.Role.Tab; contentDescription = "Show binders as $label" }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = if (picked) AppColors.Ink else AppColors.Muted)
+            }
+        }
+    }
+}
+
+/** A round icon button with no frame or fill (the top row of the main screens). */
+@Composable
+internal fun PlainIconButton(@androidx.annotation.DrawableRes icon: Int, description: String, onClick: () -> Unit) {
+    androidx.compose.material3.IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        Icon(painterResource(icon), contentDescription = description, tint = AppColors.Ink, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** "412 cards · 5 binders · 62% filled" as one quiet line (Cover view). */
+@Composable
+private fun TotalsLine(cards: Int, binders: Int, percent: Int, modifier: Modifier = Modifier) {
+    Text(totalsText(cards, binders, percent, withPercent = true), style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted, modifier = modifier)
+}
+
+private fun totalsText(cards: Int, binders: Int, percent: Int, withPercent: Boolean) = androidx.compose.ui.text.buildAnnotatedString {
+    val strong = androidx.compose.ui.text.SpanStyle(color = AppColors.Ink, fontWeight = FontWeight.SemiBold)
+    withStyle(strong) { append("$cards") }
+    append(if (cards == 1) " card · " else " cards · ")
+    withStyle(strong) { append("$binders") }
+    append(if (binders == 1) " binder" else " binders")
+    if (withPercent) {
+        append(" · ")
+        withStyle(strong) { append("$percent%") }
+        append(" filled")
+    }
+}
+
+/** The totals on a white card with one foil bar for how full all the binders are (List view). */
+@Composable
+private fun TotalsCard(cards: Int, binders: Int, percent: Int, fraction: Float, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().clip(AppShapes.Large).background(AppColors.Surface).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(totalsText(cards, binders, percent, withPercent = false), style = MaterialTheme.typography.bodyMedium, color = AppColors.Muted, modifier = Modifier.weight(1f))
+            Text("$percent% filled", style = MaterialTheme.typography.labelMedium, color = AppColors.Ink)
+        }
+        HoloBar(fraction)
+    }
+}
+
+/** List view's short strip of spines: the binders standing side by side (scrolls sideways when there are many). */
+@Composable
+private fun SpineStrip(
+    binders: List<Binder>,
+    playIntro: Boolean,
+    pictures: Map<String, ImageBitmap>,
+    onPlaced: (String, androidx.compose.ui.geometry.Rect) -> Unit,
+    onOpen: (Binder) -> Unit,
+    onEdit: (Binder) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val gap = 8.dp
+        val side = 20.dp
+        // Fill the width when they fit; otherwise keep 56 wide and scroll.
+        val fitWidth = (maxWidth - side * 2 - gap * (binders.size - 1)) / binders.size
+        val w = fitWidth.coerceIn(48.dp, 72.dp)
+        val setup = ShelfSetup(turn = null, binderWidth = w, spineWidth = w, spineHeight = StripHeight, gap = gap, reach = 0.dp)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = side, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            binders.forEachIndexed { i, b ->
+                val inT = arrive(playIntro, delayMillis = 80 + i * 70, durationMillis = 460)
                 Box(
-                    Modifier.heightIn(min = 36.dp).pressSquish(press).clip(RoundedCornerShape(percent = 50))
-                        .background(if (picked) AppColors.Accent else Color.Transparent)
-                        .clickable(interactionSource = press, indication = androidx.compose.material3.ripple()) { if (!picked) onPick(v) }
-                        .semantics { selected = picked; role = androidx.compose.ui.semantics.Role.Tab; contentDescription = "Show binders by $label" }
-                        .padding(horizontal = 13.dp),
-                    contentAlignment = Alignment.Center,
+                    Modifier.graphicsLayer {
+                        alpha = if (com.hybrid87sg.bindertracker.ui.components.BinderOpen.hides(b.id)) 0f else inT
+                        translationY = (1f - inT) * 24.dp.toPx()
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    },
                 ) {
-                    Text(label, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (picked) AppColors.White else AppColors.Muted)
+                    BinderSpine(
+                        b,
+                        fill = 0f,
+                        grow = inT,
+                        setup = setup,
+                        showFill = false,
+                        onClick = { onOpen(b) },
+                        onPlaced = { onPlaced(b.id, it) },
+                        onLongClick = { onEdit(b) },
+                        picture = null,
+                    )
                 }
             }
         }
+    }
+}
+
+private val StripHeight = 132.dp
+
+/** One binder in List view: colour swatch, name, what it's doing, card count and a progress ring. Tap opens, hold edits. */
+@Composable
+private fun BinderRow(
+    binder: Binder,
+    fill: BinderFill?,
+    missing: ChecklistProgress?,
+    inT: Float,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val filled = fill?.filled ?: 0
+    val subtitle = buildList {
+        if (missing != null) add(if (missing.missing == 0) "Complete set" else "Collecting · ${missing.missing} missing")
+        else add(if (fill == null || fill.total == 0) "No pages yet" else "${binder.sizeLabel} · ${fill.pages} ${if (fill.pages == 1) "page" else "pages"}")
+        if (binder.isShared) add(if (binder.isOwner) "Shared" else "Shared by ${binder.ownerName ?: "a friend"}")
+    }.joinToString(" · ")
+    Row(
+        Modifier.fillMaxWidth()
+            .graphicsLayer { alpha = inT; translationY = (1f - inT) * 16.dp.toPx() }
+            .combinedClickable(
+                onClickLabel = "Open",
+                onLongClickLabel = "Edit binder",
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            )
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = 72.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            Modifier.size(width = 32.dp, height = 44.dp)
+                .shadow(3.dp, AppShapes.Small, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
+                .clip(AppShapes.Small)
+                .background(colorFromHex(binder.colorHex))
+                .leatherCover(ColorMath.isLight(colorFromHex(binder.colorHex).toArgb()), binder.coverTexture),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(binder.name, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal), color = AppColors.Muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        Text("$filled", style = MaterialTheme.typography.labelMedium, color = AppColors.Muted)
+        ProgressRing(fill?.fraction ?: 0f, Modifier.size(26.dp))
+    }
+}
+
+/** A small ring that fills clockwise from the top in the accent colour. */
+@Composable
+private fun ProgressRing(fraction: Float, modifier: Modifier = Modifier) {
+    val accent = AppColors.Accent
+    val track = AppColors.Surface2
+    androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = "${(fraction * 100).toInt()}% full" }) {
+        val stroke = 3.5.dp.toPx()
+        val inset = stroke / 2f
+        val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+        val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+        val style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawArc(track, 0f, 360f, false, topLeft, arcSize, style = style)
+        if (fraction > 0f) drawArc(accent, -90f, 360f * fraction.coerceIn(0f, 1f), false, topLeft, arcSize, style = style)
+    }
+}
+
+/** "Add a binder" as a quiet text row at the end of List view (unfolded; folded uses the + button). */
+@Composable
+private fun TextButtonRow(label: String, onClick: () -> Unit) {
+    androidx.compose.material3.TextButton(onClick = onClick, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Icon(painterResource(R.drawable.ic_plus), contentDescription = null, modifier = Modifier.size(20.dp), tint = AppColors.AccentText)
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = AppColors.AccentText)
     }
 }
 
@@ -582,13 +658,17 @@ private fun MissingBadge(count: Int, pop: Float, modifier: Modifier = Modifier) 
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            if (done) "✓" else if (count > 999) "999+" else "$count",
-            color = if (done) AppColors.White else AppColors.Black,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-        )
+        if (done) {
+            Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = AppColors.White, modifier = Modifier.size(14.dp))
+        } else {
+            Text(
+                if (count > 999) "999+" else "$count",
+                color = AppColors.Black,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -605,6 +685,8 @@ private fun BinderSpine(
     picture: ImageBitmap? = null,
     // Where the binder is on the screen (in the window), whenever it moves.
     onPlaced: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+    // False leaves out the little fill bar (List view's short strip has the ring in each row instead).
+    showFill: Boolean = true,
 ) {
     val turn = setup?.turn
     val haptics = LocalHapticFeedback.current
@@ -623,7 +705,7 @@ private fun BinderSpine(
         width = setup?.binderWidth ?: 64.dp,
         height = setup?.spineHeight ?: SpineHeight,
         // The fill bar grows as the binder arrives on the shelf.
-        fill = fill * grow,
+        fill = if (showFill) fill * grow else null,
         picture = picture,
         texture = binder.coverTexture,
         modifier = modifier
@@ -971,18 +1053,20 @@ private fun CoverTile(
                 MissingBadge(missing, pop = inT, modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-8).dp))
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(binder.name, style = MaterialTheme.typography.titleSmall, color = AppColors.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(binder.name, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
         Text(
             when {
                 binder.isShared -> "Shared · ${fill?.filled ?: 0} ${if ((fill?.filled ?: 0) == 1) "card" else "cards"}"
                 fill == null || fill.total == 0 -> "No pages yet"
                 else -> "${fill.filled} of ${fill.total}"
             },
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
             color = AppColors.Muted,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
+        // How full it is, as a thin foil bar (Cover wall, 2026-12 tidy).
+        if (fill != null && fill.total > 0) HoloBar(fill.fraction, Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp))
     }
 }
