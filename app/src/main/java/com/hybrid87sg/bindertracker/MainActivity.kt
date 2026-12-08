@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -308,12 +309,11 @@ private fun App(
         val fade = com.hybrid87sg.bindertracker.ui.three.PageLanding.revealFadeMillis()
         return if (wait > 0) fadeOut(tween(1, delayMillis = wait + fade + 100)) else fadeOut(openStay)
     }
-    // Opened from List view: the page fades in and slides up from the bottom while the
-    // shelf stays put underneath; Back slides it down and fades it out.
-    val riseMove = tween<IntOffset>(380, easing = Motion.Ease)
-    val riseFade = tween<Float>(300, easing = Motion.Ease)
-    fun riseIn() = slideInVertically(riseMove) { it / 5 } + fadeIn(riseFade)
-    fun riseStay() = fadeOut(tween(1, delayMillis = 380))
+    // Opened from List view: the page fades in and slides up from the bottom by itself once
+    // it has loaded (see the page route), while the shelf stays put underneath; Back slides
+    // it down and fades it out.
+    fun riseIn() = androidx.compose.animation.EnterTransition.None
+    fun riseStay() = fadeOut(tween(1, delayMillis = 900))
     fun sinkOut() = androidx.compose.animation.slideOutVertically(tween(300, easing = Motion.Ease)) { it / 5 } + fadeOut(tween(260, easing = Motion.Ease))
     // Between tabs: the whole page slides across, with no fade. The old page and
     // the new one stay joined edge to edge and move together, at the same speed
@@ -687,6 +687,13 @@ private fun App(
             // Which page is showing. Turning a page changes this in place,
             // so the page-turn animation flows straight into the new page.
             var pageId by rememberSaveable { mutableStateOf(entry.arguments?.getString("pageId").orEmpty()) }
+            // Opened from List view: the page loads a moment after the screen opens, so the
+            // screen change can't show it. Instead the page itself fades in and slides up
+            // once it has loaded (the shelf stays underneath until then, see riseStay).
+            var risen by rememberSaveable {
+                mutableStateOf(!(com.hybrid87sg.bindertracker.ui.components.BinderOpen.rising && nav.previousBackStackEntry?.destination?.route == "shelf"))
+            }
+            val rise = remember { androidx.compose.animation.core.Animatable(if (risen) 1f else 0f) }
             // Back from the card screen after swiping to a card on another page: turn to that page,
             // so the card flies back into its own pocket.
             val landingPage by entry.savedStateHandle.getStateFlow<String?>("landingPage", null).collectAsStateWithLifecycle()
@@ -764,8 +771,20 @@ private fun App(
                     }.orEmpty()
                 }
                 binder?.let { b ->
+                    LaunchedEffect(Unit) {
+                        if (!risen) {
+                            rise.animateTo(1f, tween(420, easing = Motion.Ease))
+                            risen = true
+                        }
+                    }
+                    Box(
+                        Modifier.fillMaxSize().graphicsLayer {
+                            alpha = rise.value
+                            translationY = (1f - rise.value) * size.height * 0.2f
+                        },
+                    ) {
                     // The card backs in empty pockets can take on the binder's colour.
-                    CompositionLocalProvider(LocalScreenAnimationScope provides this, LocalBinderColor provides colorFromHex(b.colorHex)) {
+                    CompositionLocalProvider(LocalScreenAnimationScope provides this@composable, LocalBinderColor provides colorFromHex(b.colorHex)) {
                     PageScreen(
                         binderName = b.name,
                         pageNumber = if (index >= 0) index + 1 else number,
@@ -864,6 +883,7 @@ private fun App(
                                 vm.deleteEmptyPages(b.id, ids, done)
                             },
                         )
+                    }
                     }
                     }
                 }
