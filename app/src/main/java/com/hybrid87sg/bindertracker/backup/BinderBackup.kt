@@ -59,6 +59,7 @@ class BinderBackup(
                 binder.id, binder.name, binder.colorHex, binder.columns, binder.rows, binder.createdAt, pages,
                 followedSets = binder.followedSets,
                 countSecretRares = binder.countSecretRares,
+                texture = binder.texture,
             )
         }
 
@@ -132,6 +133,7 @@ class BinderBackup(
                     createdAt = b.createdAt,
                     followedSets = b.followedSets,
                     countSecretRares = b.countSecretRares,
+                    texture = b.texture,
                 )
                 val pages = mutableListOf<Page>()
                 val pockets = mutableListOf<Pocket>()

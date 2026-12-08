@@ -57,6 +57,8 @@ class CoverLook(
     val name: String,
     val picture: ImageBitmap? = null,
     val placement: CoverPlacement = CoverPlacement(),
+    // What the cover is made of (Plain = fine grey speckle) and how strongly it shows.
+    val texture: com.hybrid87sg.bindertracker.data.BinderTexture = com.hybrid87sg.bindertracker.data.BinderTexture.Default,
 )
 
 /**
@@ -156,13 +158,8 @@ fun DrawScope.drawCover(
         drawRect(cover.color, size = size)
         if (picture != null) drawCoverPicture(picture, cover.placement, size)
 
-        // Leather grain (lighter over a picture, so the picture stays clear).
-        drawRect(
-            ShaderBrush(ImageShader(Textures.leather, TileMode.Repeated, TileMode.Repeated)),
-            size = size,
-            alpha = if (picture != null) 0.15f else 0.55f,
-            blendMode = BlendMode.Multiply,
-        )
+        // The material: leather grain, nylon weave... (Plain is lighter over a picture, so it stays clear).
+        drawMaterial(cover.texture, size, plainAlpha = if (picture != null) 0.15f else 0.55f, overPicture = picture != null)
         // Padded cover: a crease along the hinge, light in the middle, darker far edge.
         val f = { px: Float -> (px / w).coerceIn(0f, 1f) }
         val stops = arrayOf(

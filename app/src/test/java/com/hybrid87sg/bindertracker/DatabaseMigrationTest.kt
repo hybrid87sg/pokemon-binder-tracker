@@ -110,6 +110,9 @@ class DatabaseMigrationTest {
         val pockets = db.pageDao().pocketsOf("p1").associateBy { it.position }
         assertEquals(0L, pockets[0]?.addedAt)
         assertEquals(null, pockets[1]?.addedAt)
+        // 7 -> 8: binders made before textures stay Plain.
+        assertEquals("", db.binderDao().get("b1")!!.texture)
+        assertEquals(com.hybrid87sg.bindertracker.data.BinderTexture.Default, db.binderDao().get("b1")!!.coverTexture)
         db.close()
     }
 }

@@ -108,7 +108,7 @@ fun EditBinderScreen(
     pageCount: Int,
     filledPositions: List<Int>,
     onCancel: () -> Unit,
-    onSave: (name: String, colorHex: String, size: BinderSize, collecting: List<String>, countSecretRares: Boolean) -> Unit,
+    onSave: (name: String, colorHex: String, size: BinderSize, collecting: List<String>, countSecretRares: Boolean, texture: com.hybrid87sg.bindertracker.data.BinderTexture) -> Unit,
     // Every expansion, for the "Collecting" section.
     expansions: List<ExpansionOption> = emptyList(),
     // This binder's cover picture (the owner's, shared with everyone in the binder), or null.
@@ -187,15 +187,16 @@ fun EditBinderScreen(
         initialName = binder.name,
         initialColorHex = binder.colorHex,
         initialSize = BinderSize.of(binder.columns, binder.rows),
+        initialTexture = binder.coverTexture,
         saveText = "Save changes",
         onCancel = leave,
-        onSave = { name, colorHex, size ->
+        onSave = { name, colorHex, size, texture ->
             if (coverChanged) onSaveCover(coverPath, CoverPlacement(coverX, coverY, coverZoom))
             if (pattern != initialPattern) onSavePattern(pattern)
-            onSave(name, colorHex, size, collecting, secret)
+            onSave(name, colorHex, size, collecting, secret, texture)
         },
         side = if (wide) preview else null,
-        coverPreview = { n, hex, h -> StraightCover(n, hex, picture, CoverPlacement(coverX, coverY, coverZoom), height = h) },
+        coverPreview = { n, hex, t, h -> StraightCover(n, hex, picture, CoverPlacement(coverX, coverY, coverZoom), height = h, texture = t) },
         sizeNote = { size -> SizeChangeNote(binder, size, pageCount, filledPositions) },
         extra = {
             CoverSection(
@@ -370,6 +371,7 @@ private fun CoverSection(
                 colorHex = binder.colorHex,
                 picture = picture,
                 placement = placement,
+                texture = binder.coverTexture,
                 modifier = if (canAdjust) {
                     Modifier.clickable(onClickLabel = "Adjust cover picture", role = Role.Button, onClick = onAdjust)
                 } else {
@@ -429,6 +431,7 @@ internal fun StraightCover(
     placement: CoverPlacement,
     modifier: Modifier = Modifier,
     height: androidx.compose.ui.unit.Dp = 260.dp,
+    texture: com.hybrid87sg.bindertracker.data.BinderTexture = com.hybrid87sg.bindertracker.data.BinderTexture.Default,
 ) {
     val measurer = rememberTextMeasurer()
     val color = colorFromHex(colorHex)
@@ -454,7 +457,7 @@ internal fun StraightCover(
             )
             drawRect(Color.Black.copy(alpha = 0.4f), topLeft = Offset(s - 1.dp.toPx(), 0f), size = Size(1.dp.toPx(), size.height))
             translate(left = s) {
-                drawCover(Size(size.width - s, size.height), CoverLook(color, name, picture, placement), hingeOnLeft = true, measurer = measurer)
+                drawCover(Size(size.width - s, size.height), CoverLook(color, name, picture, placement, texture), hingeOnLeft = true, measurer = measurer)
             }
         }
     }

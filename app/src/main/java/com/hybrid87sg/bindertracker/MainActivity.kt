@@ -153,6 +153,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Lets binder covers load their material pictures (leather, nylon...).
+        com.hybrid87sg.bindertracker.ui.components.Textures.init(this)
         // Remember the day this phone started saving when cards go in (Sort by: Date collected).
         com.hybrid87sg.bindertracker.ui.screens.SortPrefs(this).datesSince
         if (savedInstanceState == null) { readJoinLink(intent); readInstallTap(intent) } else showLoading = false
@@ -424,8 +426,8 @@ private fun App(
         composable("new") {
             NewBinderScreen(
                 onCancel = { nav.popBackStack() },
-                onCreate = { name, color, size ->
-                    vm.createBinder(name, color, size)
+                onCreate = { name, color, size, texture ->
+                    vm.createBinder(name, color, size, texture)
                     nav.popBackStack()
                 },
             )
@@ -513,8 +515,8 @@ private fun App(
                         vm.deleteBinder(b)
                         nav.popBackStack()
                     },
-                    onSave = { name, colorHex, size, collecting, secret ->
-                        vm.updateBinder(b, name, colorHex, size, collecting, secret)
+                    onSave = { name, colorHex, size, collecting, secret, texture ->
+                        vm.updateBinder(b, name, colorHex, size, collecting, secret, texture)
                         nav.popBackStack()
                     },
                 )

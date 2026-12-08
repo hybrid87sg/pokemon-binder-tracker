@@ -192,7 +192,7 @@ fun ShelfScreen(
                 source = spot,
                 fromSpine = fromSpine,
                 wide = wide,
-                cover = coverLook(b.name, b.colorHex, coverBitmaps[b.id], covers[b.id]),
+                cover = coverLook(b.name, b.colorHex, coverBitmaps[b.id], covers[b.id], b.coverTexture),
                 spineName = b.name,
                 spineTag = if (b.isShared) "Shared" else b.sizeLabel,
                 spinePicture = coverBitmaps[b.id],
@@ -381,7 +381,7 @@ fun ShelfScreen(
                             CoverTile(
                                 binder = b,
                                 fill = fill[b.id],
-                                cover = coverLook(b.name, b.colorHex, coverBitmaps[b.id], covers[b.id]),
+                                cover = coverLook(b.name, b.colorHex, coverBitmaps[b.id], covers[b.id], b.coverTexture),
                                 missing = missing[b.id]?.takeIf { it.total > 0 }?.missing,
                                 hidden = com.hybrid87sg.bindertracker.ui.components.BinderOpen.hides(b.id),
                                 inT = inT,
@@ -447,7 +447,7 @@ fun ShelfScreen(
                                         fill = fill[item.binder.id]?.fraction ?: 0f,
                                         grow = inT,
                                         setup = setup,
-                                        cover = coverLook(item.binder.name, item.binder.colorHex, coverBitmaps[item.binder.id], covers[item.binder.id]),
+                                        cover = coverLook(item.binder.name, item.binder.colorHex, coverBitmaps[item.binder.id], covers[item.binder.id], item.binder.coverTexture),
                                         onClick = { openFromShelf(item.binder, true) },
                                         onPlaced = { spots[item.binder.id] = it },
                                         // Hold: Edit binder, for binders you can edit.
@@ -625,6 +625,7 @@ private fun BinderSpine(
         // The fill bar grows as the binder arrives on the shelf.
         fill = fill * grow,
         picture = picture,
+        texture = binder.coverTexture,
         modifier = modifier
             .onGloballyPositioned { onPlaced(it.boundsInWindow()) }
             .graphicsLayer {
@@ -696,11 +697,18 @@ internal fun shelfSetup(look: ShelfLook, available: Dp, perRow: Int): ShelfSetup
 }
 
 /** What to paint on a binder's cover. */
-internal fun coverLook(name: String, colorHex: String, picture: ImageBitmap?, saved: CoverPicture?) = CoverLook(
+internal fun coverLook(
+    name: String,
+    colorHex: String,
+    picture: ImageBitmap?,
+    saved: CoverPicture?,
+    texture: com.hybrid87sg.bindertracker.data.BinderTexture = com.hybrid87sg.bindertracker.data.BinderTexture.Default,
+) = CoverLook(
     color = colorFromHex(colorHex),
     name = name,
     picture = picture,
     placement = saved?.placement ?: com.hybrid87sg.bindertracker.data.CoverPlacement(),
+    texture = texture,
 )
 
 /** A pretend binder for the previews on Edit shelf and Edit binder. */
