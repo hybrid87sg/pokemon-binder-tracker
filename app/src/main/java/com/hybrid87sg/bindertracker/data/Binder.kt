@@ -42,6 +42,9 @@ data class Binder(
     // True = "master set": secret rares (numbered past the set size, like
     // 180/165) count too. False = "main set" (the default).
     @ColumnInfo(defaultValue = "0") val countSecretRares: Boolean = false,
+    // What the cover is made of and how strongly it shows, e.g. "pebbled:medium"
+    // (see [BinderTexture]). Empty = Plain. Shared with everyone in the binder.
+    @ColumnInfo(defaultValue = "") val texture: String = "",
 ) {
     val pocketsPerPage: Int get() = columns * rows
     val sizeLabel: String get() = "$columns × $rows"
@@ -52,6 +55,9 @@ data class Binder(
 
     /** [followedSets] as a list, e.g. ["base1", "sv03.5"]. */
     val followedSetIds: List<String> get() = splitSetIds(followedSets)
+
+    /** [texture] read back as a material and strength. */
+    val coverTexture: BinderTexture get() = BinderTexture.parse(texture)
 
     companion object {
         const val ROLE_OWNER = "owner"

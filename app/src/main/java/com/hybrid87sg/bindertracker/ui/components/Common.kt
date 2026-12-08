@@ -102,6 +102,8 @@ fun SpineArt(
     fill: Float? = null,
     // Your cover picture, shown small in a cream "window" above the label.
     picture: androidx.compose.ui.graphics.ImageBitmap? = null,
+    // What the binder is made of (leather, nylon...) and how strongly it shows.
+    texture: com.hybrid87sg.bindertracker.data.BinderTexture = com.hybrid87sg.bindertracker.data.BinderTexture.Default,
 ) {
     val pale = ColorMath.isLight(color.toArgb())
     Column(
@@ -112,8 +114,8 @@ fun SpineArt(
             .shadow(6.dp, SpineShape, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
             .clip(SpineShape)
             .background(color)
-            // Leatherette grain, a padded sheen and stitching (see Textures.kt).
-            .leatherCover(pale),
+            // The material (leather grain, nylon weave...), a padded sheen and stitching (see Textures.kt).
+            .leatherCover(pale, texture),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (picture != null) {

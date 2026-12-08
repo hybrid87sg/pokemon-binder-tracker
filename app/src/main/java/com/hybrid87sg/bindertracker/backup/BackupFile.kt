@@ -31,6 +31,8 @@ object BackupFile {
         // Added with the Missing cards page; older backups don't have them, so they default to "collects nothing".
         val followedSets: String = "",
         val countSecretRares: Boolean = false,
+        // Cover material, e.g. "pebbled:medium" ("" = Plain; older backups have none).
+        val texture: String = "",
     )
 
     data class PageData(
@@ -83,6 +85,7 @@ object BackupFile {
         .put("pages", JSONArray(pages.map { it.toJson() }))
         .put("followedSets", followedSets)
         .put("countSecretRares", countSecretRares)
+        .put("texture", texture)
 
     private fun PageData.toJson() = JSONObject()
         .put("id", id)
@@ -112,6 +115,7 @@ object BackupFile {
             pages = (0 until pages.length()).map { pageFromJson(pages.getJSONObject(it)) },
             followedSets = o.optString("followedSets", ""),
             countSecretRares = o.optBoolean("countSecretRares", false),
+            texture = o.optString("texture", ""),
         )
     }
 

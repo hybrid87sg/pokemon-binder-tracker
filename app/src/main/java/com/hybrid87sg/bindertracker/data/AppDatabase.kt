@@ -21,13 +21,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * 5: + binders.followedSets / countSecretRares, cards.rarity / setOfficial (Missing cards)
  * 6: + cards.types / category (Search tab filter: Type and Card kind)
  * 7: + pockets.addedAt (binder page Sort by: Date collected)
+ * 8: + binders.texture (cover material and strength)
  */
 @Database(
     entities = [Binder::class, Card::class, Page::class, Pocket::class],
-    version = 7,
+    version = 8,
     exportSchema = true,
     // 1->2 and 2->3 are worked out by Room from the saved descriptions in app/schemas.
-    // 3->4 up to 6->7 are written by hand below (the version 4 description was never saved).
+    // 3->4 up to 7->8 are written by hand below (the version 4 description was never saved).
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -79,8 +80,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Cover material and strength, e.g. "pebbled:medium". Every binder already made stays Plain. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `binders` ADD COLUMN `texture` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /** Every hand-written step, in order (the tests use the same list). */
-        val MIGRATIONS = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+        val MIGRATIONS = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
 
         /** Opens the database once and reuses it everywhere after that. */
         fun get(context: Context): AppDatabase =

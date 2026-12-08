@@ -48,6 +48,12 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hybrid87sg.bindertracker.data.BinderSize
+import com.hybrid87sg.bindertracker.data.BinderTexture
+import com.hybrid87sg.bindertracker.ui.components.drawMaterial
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Brush
 import com.hybrid87sg.bindertracker.data.SpineColor
 import com.hybrid87sg.bindertracker.ui.components.BackButton
 import com.hybrid87sg.bindertracker.ui.components.BottomBar
@@ -70,13 +76,15 @@ private const val MAX_NAME_LENGTH = 20
 @Composable
 fun NewBinderScreen(
     onCancel: () -> Unit,
-    onCreate: (name: String, colorHex: String, size: BinderSize) -> Unit,
+    onCreate: (name: String, colorHex: String, size: BinderSize, texture: BinderTexture) -> Unit,
 ) {
     BinderForm(
         title = "New binder",
         initialName = "",
         initialColorHex = SpineColor.Red.hex,
         initialSize = BinderSize.Default,
+        // New binders start Plain; pick a material below if you like.
+        initialTexture = BinderTexture.Default,
         saveText = "Add to shelf",
         onCancel = onCancel,
         onSave = onCreate,
@@ -94,9 +102,10 @@ internal fun BinderForm(
     initialName: String,
     initialColorHex: String,
     initialSize: BinderSize,
+    initialTexture: BinderTexture,
     saveText: String,
     onCancel: () -> Unit,
-    onSave: (name: String, colorHex: String, size: BinderSize) -> Unit,
+    onSave: (name: String, colorHex: String, size: BinderSize, texture: BinderTexture) -> Unit,
     sizeNote: @Composable (BinderSize) -> Unit = {},
     // More settings under the size (Edit binder adds "Collecting" here).
     extra: @Composable () -> Unit = {},
@@ -104,8 +113,8 @@ internal fun BinderForm(
     // given the columns, rows and spine colour being chosen. Null = one column.
     side: (@Composable (columns: Int, rows: Int, colorHex: String) -> Unit)? = null,
     // The front cover beside the spine in the preview (Edit binder adds its cover picture).
-    coverPreview: @Composable (name: String, colorHex: String, height: Dp) -> Unit = { n, hex, h ->
-        StraightCover(n, hex, picture = null, placement = CoverPlacement(), height = h)
+    coverPreview: @Composable (name: String, colorHex: String, texture: BinderTexture, height: Dp) -> Unit = { n, hex, t, h ->
+        StraightCover(n, hex, picture = null, placement = CoverPlacement(), height = h, texture = t)
     },
 ) {
     // "rememberSaveable" keeps what you typed even if the phone rotates.
@@ -117,6 +126,9 @@ internal fun BinderForm(
     var rings by remember { mutableStateOf(ringsFor(colorHex)) }
     var columns by rememberSaveable { mutableStateOf(initialSize.columns) }
     var rows by rememberSaveable { mutableStateOf(initialSize.rows) }
+    // The cover material and strength, kept as text like "pebbled:medium" so it survives a rotation.
+    var textureText by rememberSaveable { mutableStateOf(initialTexture.encode()) }
+    val texture = BinderTexture.parse(textureText)
     val size = BinderSize.of(columns, rows)
     val canSave = name.isNotBlank()
 
@@ -147,8 +159,9 @@ internal fun BinderForm(
                         color = colorFromHex(colorHex),
                         width = 72.dp,
                         height = 176.dp,
+                        texture = texture,
                     )
-                    coverPreview(name.trim().ifEmpty { "Name" }, colorHex, 176.dp)
+                    coverPreview(name.trim().ifEmpty { "Name" }, colorHex, texture, 176.dp)
                 }
                 ShelfPlank(Modifier.padding(bottom = 14.dp), sideMargin = 12.dp)
             }
@@ -179,6 +192,12 @@ internal fun BinderForm(
                 onHex = { hex -> colorHex = hex; rings = ringsFor(hex) },
             )
 
+            MaterialSection(
+                texture = texture,
+                colorHex = colorHex,
+                onChange = { textureText = it.encode() },
+            )
+
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text("Binder size", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -205,7 +224,7 @@ internal fun BinderForm(
             PrimaryButton(
                 text = if (canSave) saveText else "Name your binder to continue",
                 enabled = canSave,
-                onClick = { onSave(name, colorHex, size) },
+                onClick = { onSave(name, colorHex, size, texture) },
             )
         }
     }
@@ -290,6 +309,100 @@ private fun SpineColourSection(
                         ) {
                             Box(Modifier.size(30.dp).clip(CircleShape).background(colorFromHex(hex)).border(1.dp, AppColors.BorderStrong, CircleShape))
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * "Cover material": what the binder is made of (Plain, leathers, nylons), each
+ * shown as a small swatch in the binder's own colour, then how strongly the
+ * texture shows (Soft, Medium, Strong). Shared with everyone in the binder.
+ */
+@Composable
+private fun MaterialSection(texture: BinderTexture, colorHex: String, onChange: (BinderTexture) -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val colour = colorFromHex(colorHex)
+    val plain = texture.material == BinderTexture.Material.Plain
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(AppColors.Surface).border(1.dp, AppColors.Border, shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column {
+            Text("Cover material", style = MaterialTheme.typography.titleMedium)
+            Text(texture.material.label, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BinderTexture.Material.entries.forEach { m ->
+                val on = m == texture.material
+                val swatchShape = RoundedCornerShape(12.dp)
+                Column(
+                    Modifier.width(76.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClickLabel = m.label) { onChange(texture.copy(material = m)) }
+                        .semantics { contentDescription = "Cover material ${m.label}"; selected = on; role = Role.RadioButton }
+                        .padding(3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Canvas(
+                        Modifier.size(70.dp, 52.dp)
+                            .clip(swatchShape)
+                            .border(if (on) 2.5.dp else 1.dp, if (on) AppColors.Accent else AppColors.BorderStrong, swatchShape),
+                    ) {
+                        drawRect(colour)
+                        // Each swatch shows the material at the strength you've picked.
+                        drawMaterial(BinderTexture(m, texture.strength), size, plainAlpha = 0.55f)
+                        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.14f))))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        m.label,
+                        fontSize = 11.5.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        color = if (on) AppColors.Ink else AppColors.Muted,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        maxLines = 2,
+                    )
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                if (plain) "Texture strength · pick a material first" else "Texture strength",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (plain) AppColors.Muted else AppColors.Ink,
+            )
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(AppColors.Surface2).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                BinderTexture.Strength.entries.forEach { st ->
+                    val on = st == texture.strength
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (on && !plain) AppColors.Accent else Color.Transparent)
+                            .clickable(enabled = !plain, onClickLabel = st.label) { onChange(texture.copy(strength = st)) }
+                            .semantics { contentDescription = "Texture strength ${st.label}"; selected = on; role = Role.RadioButton },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            st.label,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = when {
+                                plain -> AppColors.Muted.copy(alpha = 0.6f)
+                                on -> AppColors.White
+                                else -> AppColors.Ink
+                            },
+                        )
                     }
                 }
             }

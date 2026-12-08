@@ -296,6 +296,7 @@ fun BinderOpenOverlay() {
                     height = sh,
                     picture = BinderOpen.spinePicture,
                     fill = BinderOpen.spineFill,
+                    texture = cover.texture,
                 )
             }
         }

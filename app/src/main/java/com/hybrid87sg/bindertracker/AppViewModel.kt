@@ -17,6 +17,7 @@ import com.hybrid87sg.bindertracker.data.SearchFilter
 import com.hybrid87sg.bindertracker.data.SearchFilterCounts
 import com.hybrid87sg.bindertracker.ui.components.isShinyRarity
 import com.hybrid87sg.bindertracker.data.Binder
+import com.hybrid87sg.bindertracker.data.BinderTexture
 import com.hybrid87sg.bindertracker.data.BinderResize
 import com.hybrid87sg.bindertracker.data.BinderSize
 import com.hybrid87sg.bindertracker.data.Card
@@ -320,7 +321,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { auth.signOut() }
     }
 
-    fun createBinder(name: String, colorHex: String, size: BinderSize) {
+    fun createBinder(name: String, colorHex: String, size: BinderSize, texture: BinderTexture = BinderTexture.Default) {
         val owner = user.value ?: return
         val binder = Binder(
             ownerId = owner.uid,
@@ -328,6 +329,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             colorHex = colorHex,
             columns = size.columns,
             rows = size.rows,
+            texture = texture.encode(),
         )
         viewModelScope.launch {
             binderDao.insert(binder)
@@ -365,6 +367,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // What it collects (Missing cards). Null = leave as it is.
         collecting: List<String>? = null,
         countSecretRares: Boolean? = null,
+        // Cover material and strength. Null = leave as it is.
+        texture: BinderTexture? = null,
     ) {
         if (!binder.isOwner) return
         // Main/Master is this phone's own choice, so it's saved here, not on the shared binder.
@@ -377,6 +381,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 columns = size.columns,
                 rows = size.rows,
                 followedSets = collecting?.let(Binder::joinSetIds) ?: stored.followedSets,
+                texture = texture?.encode() ?: stored.texture,
             )
             db.withTransaction {
                 val oldCount = binder.pocketsPerPage

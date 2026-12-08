@@ -118,7 +118,7 @@ class ScreenshotTest {
     }
 
     @Test fun newBinder() = shoot("3-new-binder") {
-        NewBinderScreen(onCancel = {}, onCreate = { _, _, _ -> })
+        NewBinderScreen(onCancel = {}, onCreate = { _, _, _, _ -> })
     }
 
     // 3 × 4 binder with 2 pages; cards in pockets 9, 10 and 11 of page 1 and 10 of page 2.
@@ -129,7 +129,7 @@ class ScreenshotTest {
             pageCount = 2,
             filledPositions = listOf(0, 1, 9, 10, 11, 3, 10),
             onCancel = {},
-            onSave = { _, _, _, _, _ -> },
+            onSave = { _, _, _, _, _, _ -> },
         )
     }
 

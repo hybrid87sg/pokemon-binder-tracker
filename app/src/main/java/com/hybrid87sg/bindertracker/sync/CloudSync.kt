@@ -616,6 +616,8 @@ class CloudSync(
         // Missing cards: which expansions the binder collects, and main or master set.
         "followedSets" to b.followedSets,
         "countSecretRares" to b.countSecretRares,
+        // Cover material and strength, e.g. "pebbled:medium" ("" = Plain).
+        "texture" to b.texture,
     )
 
     private fun pageDoc(createdAt: Long, pockets: List<Pocket>): Map<String, Any> = mapOf(
@@ -669,6 +671,7 @@ class CloudSync(
         val invites: Map<String, InviteCode>,
         val followedSets: String,
         val countSecretRares: Boolean,
+        val texture: String,
     ) {
         val sharing: SharingInfo
             get() = SharingInfo(
@@ -691,6 +694,7 @@ class CloudSync(
             memberCount = memberIds.size.coerceAtLeast(1),
             followedSets = followedSets,
             countSecretRares = countSecretRares,
+            texture = texture,
         )
 
         companion object {
@@ -716,6 +720,7 @@ class CloudSync(
                     invites = invites,
                     followedSets = doc.getString("followedSets").orEmpty(),
                     countSecretRares = doc.getBoolean("countSecretRares") ?: false,
+                    texture = doc.getString("texture").orEmpty(),
                 )
             }
 
