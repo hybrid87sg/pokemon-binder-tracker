@@ -409,12 +409,14 @@ fun SettingsRow(
     titleColor: Color = AppColors.Ink,
     onClick: (() -> Unit)? = null,
     below: (@Composable () -> Unit)? = null,
+    // The row's fill; the Me menu tints the row whose page is open beside it (unfolded).
+    containerColor: Color = AppColors.Group,
 ) {
     Row(
         modifier.fillMaxWidth()
             // Small inner corners: the group's big round outer corners come from SettingsGroup.
             .clip(RoundedCornerShape(6.dp))
-            .background(AppColors.Group)
+            .background(containerColor)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .heightIn(min = 60.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp),
