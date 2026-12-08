@@ -68,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -186,6 +187,11 @@ fun ShelfScreen(
     // Where each binder stands on the screen, so it can fly from there when opened.
     val spots = remember { HashMap<String, androidx.compose.ui.geometry.Rect>() }
     // Tap a binder: it opens with the 2.5D opening (if it has pages), then shows its first page.
+    // Tap a binder in List view: no flight, its page fades in and slides up from the bottom (see MainActivity).
+    val openFromList: (Binder) -> Unit = { b ->
+        com.hybrid87sg.bindertracker.ui.components.BinderOpen.rise()
+        onOpenBinder(b)
+    }
     val openFromShelf: (Binder, Boolean) -> Unit = { b, fromSpine ->
         val spot = spots[b.id]
         if (spot != null && firstPages.containsKey(b.id)) {
@@ -376,31 +382,21 @@ fun ShelfScreen(
                 }
             }
         } else if (!use3D) {
-            // List view (2026-12 tidy): a short strip of spines, then one row per binder.
+            // List view (2026-12 tidy): one row per binder, each with a small picture of its cover.
             // LazyColumn only builds the rows that are on screen, so many binders still scroll smoothly.
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp + com.hybrid87sg.bindertracker.ui.components.LocalTabBarClearance.current + (if (wide) 0.dp else NewBinderClearance)),
             ) {
-                if (binders.isNotEmpty()) item(key = "strip") {
-                    SpineStrip(
-                        binders = binders,
-                        playIntro = playIntro,
-                        pictures = coverBitmaps,
-                        onPlaced = { id, r -> spots[id] = r },
-                        onOpen = { openFromShelf(it, true) },
-                        onEdit = { if (it.canEdit) onEditBinder(it) },
-                        modifier = Modifier.padding(bottom = 12.dp),
-                    )
-                }
                 itemsIndexed(binders, key = { _, b -> b.id }) { i, b ->
                     val inT = arrive(playIntro, delayMillis = 120 + i * 60, durationMillis = 420)
                     BinderRow(
                         binder = b,
                         fill = fill[b.id],
                         missing = missing[b.id]?.takeIf { it.total > 0 },
+                        cover = coverLook(b.name, b.colorHex, coverBitmaps[b.id], covers[b.id], b.coverTexture),
                         inT = inT,
-                        onClick = { openFromShelf(b, true) },
+                        onClick = { openFromList(b) },
                         onLongClick = { if (b.canEdit) onEditBinder(b) },
                     )
                 }
@@ -512,68 +508,20 @@ private fun TotalsCard(cards: Int, binders: Int, percent: Int, fraction: Float, 
     }
 }
 
-/** List view's short strip of spines: the binders standing side by side (scrolls sideways when there are many). */
-@Composable
-private fun SpineStrip(
-    binders: List<Binder>,
-    playIntro: Boolean,
-    pictures: Map<String, ImageBitmap>,
-    onPlaced: (String, androidx.compose.ui.geometry.Rect) -> Unit,
-    onOpen: (Binder) -> Unit,
-    onEdit: (Binder) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val gap = 8.dp
-        val side = 20.dp
-        // Fill the width when they fit; otherwise keep 56 wide and scroll.
-        val fitWidth = (maxWidth - side * 2 - gap * (binders.size - 1)) / binders.size
-        val w = fitWidth.coerceIn(48.dp, 72.dp)
-        val setup = ShelfSetup(turn = null, binderWidth = w, spineWidth = w, spineHeight = StripHeight, gap = gap, reach = 0.dp)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = side, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            binders.forEachIndexed { i, b ->
-                val inT = arrive(playIntro, delayMillis = 80 + i * 70, durationMillis = 460)
-                Box(
-                    Modifier.graphicsLayer {
-                        alpha = if (com.hybrid87sg.bindertracker.ui.components.BinderOpen.hides(b.id)) 0f else inT
-                        translationY = (1f - inT) * 24.dp.toPx()
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                    },
-                ) {
-                    BinderSpine(
-                        b,
-                        fill = 0f,
-                        grow = inT,
-                        setup = setup,
-                        showFill = false,
-                        onClick = { onOpen(b) },
-                        onPlaced = { onPlaced(b.id, it) },
-                        onLongClick = { onEdit(b) },
-                        picture = null,
-                    )
-                }
-            }
-        }
-    }
-}
 
-private val StripHeight = 132.dp
-
-/** One binder in List view: colour swatch, name, what it's doing, card count and a progress ring. Tap opens, hold edits. */
+/** One binder in List view: a small picture of its cover, name, what it's doing, card count and a progress ring. Tap opens, hold edits. */
 @Composable
 private fun BinderRow(
     binder: Binder,
     fill: BinderFill?,
     missing: ChecklistProgress?,
+    cover: CoverLook,
     inT: Float,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val filled = fill?.filled ?: 0
     val subtitle = buildList {
         if (missing != null) add(if (missing.missing == 0) "Complete set" else "Collecting · ${missing.missing} missing")
@@ -598,12 +546,19 @@ private fun BinderRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        // The real cover (colour, material, picture, stitching), drawn full size and shrunk
+        // so it looks like a tiny copy of the Covers view tile.
         Box(
-            Modifier.size(width = 32.dp, height = 44.dp)
-                .shadow(3.dp, AppShapes.Small, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
-                .clip(AppShapes.Small)
-                .background(colorFromHex(binder.colorHex))
-                .leatherCover(ColorMath.isLight(colorFromHex(binder.colorHex).toArgb()), binder.coverTexture),
+            Modifier.size(width = ThumbWidth, height = ThumbWidth / 0.78f)
+                .shadow(3.dp, ThumbShape, ambientColor = AppColors.Shadow, spotColor = AppColors.Shadow)
+                .clip(ThumbShape)
+                .drawBehind {
+                    val full = ThumbDrawWidth.toPx()
+                    val k = size.width / full
+                    scale(k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+                        drawCover(androidx.compose.ui.geometry.Size(full, full / 0.78f), cover, hingeOnLeft = true, measurer = measurer)
+                    }
+                },
         )
         Column(Modifier.weight(1f)) {
             Text(binder.name, style = MaterialTheme.typography.titleMedium, color = AppColors.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -613,6 +568,11 @@ private fun BinderRow(
         ProgressRing(fill?.fraction ?: 0f, Modifier.size(26.dp))
     }
 }
+
+private val ThumbWidth = 40.dp
+// The size the thumbnail's cover is drawn at before shrinking (about a Covers view tile).
+private val ThumbDrawWidth = 150.dp
+private val ThumbShape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 4.dp, bottomEnd = 4.dp)
 
 /** A small ring that fills clockwise from the top in the accent colour. */
 @Composable

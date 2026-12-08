@@ -308,6 +308,13 @@ private fun App(
         val fade = com.hybrid87sg.bindertracker.ui.three.PageLanding.revealFadeMillis()
         return if (wait > 0) fadeOut(tween(1, delayMillis = wait + fade + 100)) else fadeOut(openStay)
     }
+    // Opened from List view: the page fades in and slides up from the bottom while the
+    // shelf stays put underneath; Back slides it down and fades it out.
+    val riseMove = tween<IntOffset>(380, easing = Motion.Ease)
+    val riseFade = tween<Float>(300, easing = Motion.Ease)
+    fun riseIn() = slideInVertically(riseMove) { it / 5 } + fadeIn(riseFade)
+    fun riseStay() = fadeOut(tween(1, delayMillis = 380))
+    fun sinkOut() = androidx.compose.animation.slideOutVertically(tween(300, easing = Motion.Ease)) { it / 5 } + fadeOut(tween(260, easing = Motion.Ease))
     // Between tabs: the whole page slides across, with no fade. The old page and
     // the new one stay joined edge to edge and move together, at the same speed
     // as the holo pill. Tap a tab to the right and the new page comes in from the
@@ -375,13 +382,13 @@ private fun App(
         navController = nav,
         startDestination = "shelf",
         // Switching tabs just cross-fades; going deeper slides in from the right.
-        enterTransition = { if (tabHop()) tabIn(tabDir()) else if (cardHop()) fadeIn(flyFade) else if (openHop()) openIn() else slideInHorizontally(slide) { it / 3 } + fadeIn(fade) },
-        exitTransition = { if (tabHop()) tabOut(tabDir()) else if (cardHop()) fadeOut(flyFade) else if (openHop()) openOut() else slideOutHorizontally(slide) { -it / 6 } + fadeOut(fade) },
+        enterTransition = { if (tabHop()) tabIn(tabDir()) else if (cardHop()) fadeIn(flyFade) else if (riseHop()) riseIn() else if (openHop()) openIn() else slideInHorizontally(slide) { it / 3 } + fadeIn(fade) },
+        exitTransition = { if (tabHop()) tabOut(tabDir()) else if (cardHop()) fadeOut(flyFade) else if (riseHop()) riseStay() else if (openHop()) openOut() else slideOutHorizontally(slide) { -it / 6 } + fadeOut(fade) },
         // Closing the card screen is a quick fade (no flight back).
         // Back from a binder's page to the shelf: the binder flies back onto the shelf over both
         // screens (see BinderOpen), so the shelf is simply there underneath and the page goes at once.
-        popEnterTransition = { if (closeHop()) androidx.compose.animation.EnterTransition.None else if (tabHop()) tabIn(tabDir()) else if (cardHop()) fadeIn(fade) else slideInHorizontally(slide) { -it / 6 } + fadeIn(fade) },
-        popExitTransition = { if (closeHop()) fadeOut(tween(90)) else if (tabHop()) tabOut(tabDir()) else if (cardHop()) fadeOut(fade) else slideOutHorizontally(slide) { it / 3 } + fadeOut(fade) },
+        popEnterTransition = { if (closeHop() || sinkHop()) androidx.compose.animation.EnterTransition.None else if (tabHop()) tabIn(tabDir()) else if (cardHop()) fadeIn(fade) else slideInHorizontally(slide) { -it / 6 } + fadeIn(fade) },
+        popExitTransition = { if (closeHop()) fadeOut(tween(90)) else if (sinkHop()) sinkOut() else if (tabHop()) tabOut(tabDir()) else if (cardHop()) fadeOut(fade) else slideOutHorizontally(slide) { it / 3 } + fadeOut(fade) },
     ) {
         composable("shelf") {
             val binders by vm.binders.collectAsStateWithLifecycle()
@@ -1062,6 +1069,16 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDir(): Int {
 /** A 3D binder opening onto its first page: the page fades in where the binder's page was. */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.openHop(): Boolean =
     initialState.destination.route == "shelf" && targetState.destination.route == "page/{pageId}"
+
+/** A binder opening from List view: its page fades in and slides up (no flight). */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.riseHop(): Boolean =
+    openHop() && com.hybrid87sg.bindertracker.ui.components.BinderOpen.rising
+
+/** Back to List view from a binder opened there: the page slides down and fades out. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.sinkHop(): Boolean =
+    initialState.destination.route == "page/{pageId}" && targetState.destination.route == "shelf" &&
+        com.hybrid87sg.bindertracker.ui.components.BinderOpen.rising &&
+        com.hybrid87sg.bindertracker.ui.components.BinderOpen.phase != com.hybrid87sg.bindertracker.ui.components.BinderOpen.Phase.Closing
 
 /** Back from a binder's page to the shelf while the binder flies back onto it (see BinderOpen). */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.closeHop(): Boolean =
