@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -615,7 +617,7 @@ private fun ProgressRing(fraction: Float, modifier: Modifier = Modifier) {
         val stops = colours.mapIndexed { i, col -> (f * i / (colours.size - 1)).coerceAtLeast(0.0001f * i) to col }.toTypedArray()
         val brush = Brush.sweepGradient(*stops, center = c)
         // Sweep gradients and angles start at 3 o'clock; turn the drawing so both start at the top.
-        androidx.compose.ui.graphics.drawscope.rotate(-90f, pivot = c) {
+        rotate(-90f, pivot = c) {
             val waves = 8
             val end = (2 * Math.PI * f).toFloat()
             val path = androidx.compose.ui.graphics.Path()
