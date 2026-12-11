@@ -143,6 +143,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -470,6 +471,21 @@ fun PageScreen(
         CardFacts.load(filterContext)
         if (filterRates == null) filterRates = runCatching { com.hybrid87sg.bindertracker.prices.ExchangeRates(filterContext).get() }.getOrNull()
         CardFacts.fetch(filterContext, filterItems.map { it.cardId })
+    }
+    // ---- What the cards you have in this binder are worth (S$), shown next to "9 of 9 filled" ----
+    // Same prices as Filter's price bands (TCGdex, kept on the phone and refreshed weekly).
+    val ownedIds = remember(filterItems) { filterItems.filter { it.owned }.map { it.cardId } }
+    var valueRates by remember { mutableStateOf<com.hybrid87sg.bindertracker.prices.SgdRates?>(null) }
+    LaunchedEffect(ownedIds) {
+        if (ownedIds.isEmpty()) return@LaunchedEffect
+        CardFacts.load(filterContext)
+        if (valueRates == null) valueRates = runCatching { com.hybrid87sg.bindertracker.prices.ExchangeRates(filterContext).get() }.getOrNull()
+        CardFacts.fetch(filterContext, ownedIds)
+    }
+    // Null until at least one card has a price (then the value is left out rather than showing S$0).
+    val binderValue: Double? = valueRates?.let { rates ->
+        val prices = ownedIds.mapNotNull { id -> CardFacts.known[id]?.let { f -> f.price?.let { rates.convert(it, f.currency ?: "USD") } } }
+        if (prices.isEmpty()) null else prices.sum()
     }
     val filterSgd: (CardFact) -> Double? = { f -> f.price?.let { p -> filterRates?.convert(p, f.currency ?: "USD") } }
     val filterDups = remember(filterItems) { FilterLogic.duplicates(filterItems) }
@@ -1131,11 +1147,22 @@ fun PageScreen(
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    buildList {
-                        add("$identified of ${spreadShown.size} filled")
-                        if (empty > 0) add("$empty empty")
-                        if (toDo > 0) add("$toDo to identify")
-                    }.joinToString(" · "),
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        append(buildList {
+                            add("$identified of ${spreadShown.size} filled")
+                            if (empty > 0) add("$empty empty")
+                            if (toDo > 0) add("$toDo to identify")
+                        }.joinToString(" · "))
+                        // The whole binder's value, in whole dollars so it fits beside the set chip.
+                        binderValue?.let { v ->
+                            append(" · ")
+                            withStyle(androidx.compose.ui.text.SpanStyle(color = AppColors.Ink, fontWeight = FontWeight.SemiBold)) {
+                                append("S$" + "%,.0f".format(java.util.Locale.UK, v))
+                            }
+                        }
+                    },
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppColors.Muted,
                     modifier = Modifier.weight(1f),
