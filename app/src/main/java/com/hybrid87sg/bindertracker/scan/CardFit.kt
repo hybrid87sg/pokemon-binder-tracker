@@ -6,10 +6,9 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 /**
- * "Line it up, then hold still" (Ril, 2026-12-16): the camera used to snap as
- * soon as it saw any card shape, even a small crooked one still sliding in.
- * This checks the card's outline against the frame on screen before a photo
- * is taken, and says what to change when it doesn't line up.
+ * "Line it up" (Ril, 2026-12-16): checks the card's outline against the
+ * frame on screen, so the corners go green and the Poké Ball lights up when it
+ * lines up, and says what to change when it doesn't.
  *
  * Works on the cut-out picture, which is the frame plus [margin] (a share of
  * the frame's width) on every side.
@@ -21,8 +20,6 @@ object CardFit {
 
     // How far (share of the frame's width) each card corner may be from its bracket.
     const val CORNER_SLACK = 0.10f
-    // How much (share of the frame's width) the corners may move between two looks and still count as still.
-    const val STILL_SLACK = 0.03f
     // Card smaller / bigger than the frame by more than this (share of its area) gets "Move closer" / "Move back".
     private const val TOO_SMALL = 0.80f
     private const val TOO_BIG = 1.15f
@@ -71,19 +68,6 @@ object CardFit {
         }
         return Fit(false, tip)
     }
-
-    /** True when no corner moved more than [STILL_SLACK] of the frame's width between two looks. */
-    fun still(before: FloatArray, now: FloatArray, w: Int, margin: Float): Boolean {
-        val a = ordered(before)
-        val b = ordered(now)
-        val slack = STILL_SLACK * w / (1f + 2f * margin)
-        for (i in 0 until 4) if (hypot(a[i * 2] - b[i * 2], a[i * 2 + 1] - b[i * 2 + 1]) > slack) return false
-        return true
-    }
-
-    /** The same card read twice: same name, or same number. */
-    fun sameCard(a: ReadCard, b: ReadCard): Boolean =
-        (a.name != null && a.name.equals(b.name, ignoreCase = true)) || (a.number != null && a.number == b.number)
 
     // Area of the four-sided shape (shoelace formula).
     private fun area(c: FloatArray): Float {

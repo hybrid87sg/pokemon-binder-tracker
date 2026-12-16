@@ -1,13 +1,12 @@
 package com.hybrid87sg.bindertracker
 
 import com.hybrid87sg.bindertracker.scan.CardFit
-import com.hybrid87sg.bindertracker.scan.ReadCard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** "Line it up, then hold still": when a card counts as lined up with the frame. */
+/** "Line it up": when a card counts as lined up with the frame. */
 class CardFitTest {
     private val margin = 0.06f
     // A picture of the frame (630 x 880) plus the margin on every side.
@@ -52,18 +51,5 @@ class CardFitTest {
         val fit = CardFit.fit(box(m + 120, m, m + 750, m + 880), w, h, margin)
         assertFalse(fit.aligned)
         assertEquals("Line the card up with the corners", fit.tip)
-    }
-
-    @Test fun smallWobbleIsStillButASlideIsNot() {
-        val a = box(m, m, m + 630, m + 880)
-        assertTrue(CardFit.still(a, box(m + 5, m + 5, m + 635, m + 885), w, margin))
-        assertFalse(CardFit.still(a, box(m + 60, m, m + 690, m + 880), w, margin))
-    }
-
-    @Test fun sameCardByNameOrNumber() {
-        fun read(name: String?, number: String?) = ReadCard(0, name, number, null, "")
-        assertTrue(CardFit.sameCard(read("Pikachu", null), read("pikachu", "25")))
-        assertTrue(CardFit.sameCard(read(null, "25"), read("Pikachu", "25")))
-        assertFalse(CardFit.sameCard(read("Pikachu", "25"), read("Raichu", "26")))
     }
 }

@@ -89,7 +89,7 @@ private val ScanDark = Color(0xFF121211)
 private val ScanLight = Color(0xFFF6F4EF)
 private val ScanGreen = Color(0xFF8CF0C8)
 
-private const val IDLE = "Show any card inside the frame. It takes the photo by itself."
+private const val IDLE = "Line any card up in the frame, then tap the ball"
 
 /** What the Scan tab shows over the camera after a scan. */
 private sealed interface ScanSheet {
@@ -130,9 +130,6 @@ fun ScanTabRoute(
     var locked by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<ScanFiling.Filed?>(null) }
-    // After a card is dealt with, wait for it to be taken away (or a different card) before reading again.
-    var waitGap by remember { mutableStateOf(false) }
-    var lastHandledName by remember { mutableStateOf<String?>(null) }
 
     val currentOptions by rememberUpdatedState(options)
     val currentQuick by rememberUpdatedState(quick)
@@ -142,9 +139,8 @@ fun ScanTabRoute(
 
     fun finish(cardId: String?) {
         sheet = null
-        waitGap = true
         locked = false
-        status = "Take the card away and show the next one"
+        status = IDLE
     }
 
     fun file(target: ScanFiling.Target, card: Card, picture: Bitmap?) {
@@ -154,10 +150,9 @@ fun ScanTabRoute(
     }
 
     fun decide(card: Card, picture: Bitmap?) {
-        lastHandledName = card.name
         locked = true
         working = true
-        status = "Found ${card.name}"
+        status = "Caught ${card.name}!"
         scope.launch {
             val o = runCatching { currentOptions(card) }.getOrNull()
             working = false
@@ -185,8 +180,8 @@ fun ScanTabRoute(
         }
     }
 
-    // Snap once (see CardCamera.snap): when a card is in the frame, one photo is
-    // taken and read, so the card doesn't need holding still. Same as pocket scanning.
+    // The ball (see CardCamera.snap): when it's tapped, one photo is taken and
+    // read, so the card doesn't need holding still. Same as pocket scanning.
     LaunchedEffect(Unit) {
         var misses = 0
         // A card found by its number alone (name unreadable) must be found the same way on a second photo.
@@ -195,22 +190,17 @@ fun ScanTabRoute(
         fun missed() {
             misses++
             locked = false
-            status = if (misses >= 3) "Can't read this card. Move closer, or tilt it away from the light." else "A bit blurry, snapping again"
+            status = if (misses >= 3) "Can't read this card. Move closer, or tilt it away from the light." else "Couldn't read it. Line it up and tap again."
         }
 
         while (true) {
             // Wait while the binder choice is open or a card is being filed.
             snapshotFlow { sheet == null && !working }.first { it }
-            if (waitGap) {
-                camera.awaitGone(lastHandledName)
-                waitGap = false
-                status = IDLE
-            }
             val shot = camera.snap()
             // A card was chosen from the list (or a sheet opened) while waiting: start again.
-            if (sheet != null || working || waitGap) continue
+            if (sheet != null || working) continue
             val picture = shot.picture
-            status = "Got it. You can move the card"
+            status = "Got it. Reading the card…"
             val read = shot.read ?: runCatching { PageReader.readCard(camera.textReader, picture) }.getOrNull()
             if (read == null || (read.name == null && read.number == null)) { missed(); continue }
             when (val result = runCatching { currentCheck(read) }.getOrDefault(LiveCheck.NoCard)) {
@@ -239,7 +229,6 @@ fun ScanTabRoute(
                             misses = 0
                             status = "Not sure which card"
                             locked = false
-                            lastHandledName = result.name
                             sheet = ScanSheet.Unsure(result.name, result.shortlist.take(6), picture)
                         }
                         else -> missed()
@@ -251,7 +240,8 @@ fun ScanTabRoute(
 
     ScanTabScreen(
         status = if (camera.hold > 0f && camera.snapped == null) "Hold still…" else status,
-        locked = locked || camera.snapped != null,
+        locked = locked || camera.snapped != null || camera.cardInFrame,
+        ready = camera.cardInFrame,
         hold = camera.hold,
         tip = camera.tip,
         filed = filed,
@@ -335,6 +325,8 @@ fun ScanTabScreen(
     // Holding still: how far through (0 to 1), and what to change so the card lines up.
     hold: Float = 0f,
     tip: String? = null,
+    // The card lines up with the frame: the ball's centre lights up.
+    ready: Boolean = false,
 ) {
     Box(Modifier.fillMaxSize().background(ScanDark)) {
         cameraPreview(Modifier.fillMaxSize().onGloballyPositioned { onPreviewPositioned(it.boundsInRoot()) })
@@ -373,7 +365,7 @@ fun ScanTabScreen(
                 )
             }
 
-            if (onSnap != null) SnapButton(onSnap, Modifier.fillMaxWidth().padding(bottom = 10.dp))
+            if (onSnap != null) SnapButton(onSnap, ready, Modifier.fillMaxWidth().padding(bottom = 10.dp))
             Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Tray(filed, onTrayTap)
             }
