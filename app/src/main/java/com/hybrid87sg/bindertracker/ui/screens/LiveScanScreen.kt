@@ -470,10 +470,10 @@ internal class CardCamera(
 /** A photo snapped for reading, and what was already read on it (if anything). */
 internal class Snap(val picture: Bitmap, val read: ReadCard?)
 
-// "Line it up, then hold still" (Ril, 2026-12-16): the card must stay lined up and still this long before it's snapped.
-private const val HOLD_MS = 1_000L
+// "Line it up, then hold still" (Ril, 2026-12-16; cut from 1 s to 0.3 s at Ril's ask): the card must stay lined up and still this long before it's snapped.
+private const val HOLD_MS = 300L
 // A card whose outline can't be seen (in a sleeve or a binder pocket): its writing must read the same for this long.
-private const val TEXT_HOLD_MS = 800L
+private const val TEXT_HOLD_MS = 400L
 // With no card outline, the writing is read every this many looks.
 private const val READ_EVERY = 2
 // The shutter: wait this long for the shake from the tap to settle, then keep the sharpest of this many looks.
