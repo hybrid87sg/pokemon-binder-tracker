@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.Size as GeoSize
 import androidx.compose.foundation.Canvas
@@ -820,6 +821,9 @@ fun LiveScanScreen(
 ) {
     Box(Modifier.fillMaxSize().background(CamDark)) {
         cameraPreview(Modifier.fillMaxSize().onGloballyPositioned { onPreviewPositioned(it.boundsInRoot()) })
+        // Darker outside the frame (Ril, 2026-12-16), so the card stands out.
+        var guide by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+        ScanVeil(guide)
 
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -838,7 +842,7 @@ fun LiveScanScreen(
                 val held by animateFloatAsState(hold, tween(180), label = "hold")
                 Box(
                     Modifier.width(frameWidth).aspectRatio(aspect)
-                        .onGloballyPositioned { onGuidePositioned(it.boundsInRoot()) }
+                        .onGloballyPositioned { it.boundsInRoot().let { r -> guide = r; onGuidePositioned(r) } }
                         .drawBehind { drawScanCorners(corner, if (locked) 0f else held) },
                 )
                 ScanTip(tip, Modifier.align(Alignment.TopCenter))
@@ -981,4 +985,22 @@ internal fun ScanTip(tip: String?, modifier: Modifier = Modifier) {
             .background(CamDark.copy(alpha = 0.7f), RoundedCornerShape(50))
             .padding(horizontal = 12.dp, vertical = 5.dp),
     )
+}
+
+// How dark the camera picture is outside the frame (Ril picked Medium).
+private const val VEIL_ALPHA = 0.6f
+
+/** A dark, see-through layer over the camera picture, with a card-shaped window at [guide] (root coordinates). */
+@Composable
+internal fun ScanVeil(guide: androidx.compose.ui.geometry.Rect?, modifier: Modifier = Modifier) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Canvas(modifier.fillMaxSize().onGloballyPositioned { origin = it.boundsInRoot().topLeft }) {
+        val g = guide ?: return@Canvas
+        val window = androidx.compose.ui.graphics.Path().apply {
+            addRoundRect(androidx.compose.ui.geometry.RoundRect(g.translate(-origin), androidx.compose.ui.geometry.CornerRadius(10.dp.toPx())))
+        }
+        clipPath(window, androidx.compose.ui.graphics.ClipOp.Difference) {
+            drawRect(Color.Black.copy(alpha = VEIL_ALPHA))
+        }
+    }
 }

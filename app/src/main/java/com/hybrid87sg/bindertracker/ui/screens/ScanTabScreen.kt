@@ -330,6 +330,9 @@ fun ScanTabScreen(
 ) {
     Box(Modifier.fillMaxSize().background(ScanDark)) {
         cameraPreview(Modifier.fillMaxSize().onGloballyPositioned { onPreviewPositioned(it.boundsInRoot()) })
+        // Darker outside the frame (Ril, 2026-12-16), so the card stands out.
+        var guide by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+        ScanVeil(guide)
 
         Column(Modifier.fillMaxSize().navigationBarsPadding()) {
             Row(
@@ -348,7 +351,7 @@ fun ScanTabScreen(
                 val held by animateFloatAsState(hold, tween(180), label = "hold")
                 Box(
                     Modifier.width(frameWidth).aspectRatio(aspect)
-                        .onGloballyPositioned { onGuidePositioned(it.boundsInRoot()) }
+                        .onGloballyPositioned { it.boundsInRoot().let { r -> guide = r; onGuidePositioned(r) } }
                         .drawBehind { drawScanCorners(corner, if (locked) 0f else held) },
                 )
                 ScanTip(tip, Modifier.align(Alignment.TopCenter))
