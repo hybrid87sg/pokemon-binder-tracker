@@ -200,6 +200,7 @@ fun AccountScreen(
             AppColourRow()
             onOpenCardBack?.let { o -> CardBackRow(o) }
             NameTagsRow()
+            ScanButtonRow()
         }
     }
     // Your binders: tap one to change its name, colour, size, cover and page pattern.
@@ -725,6 +726,31 @@ private fun NameTagsRow() {
                 onSelect = { com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.setStrength(context, strengths[it]) },
             )
         }
+    }
+}
+
+/** "Scan button": the look of the Poké Ball you tap to take the photo when scanning. */
+@Composable
+private fun ScanButtonRow() {
+    val context = LocalContext.current
+    val style = com.hybrid87sg.bindertracker.ui.theme.ScanButtonSetting.style
+    Column(Modifier.fillMaxWidth().background(AppColors.Group).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Scan button", style = MaterialTheme.typography.titleMedium, color = AppColors.Ink)
+                Text("The Poké Ball you tap to take the photo when scanning.", style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+            }
+            // A small preview on the camera's dark background, so the white outline shows too.
+            Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0xFF121211)), contentAlignment = Alignment.Center) {
+                PokeBall(style, ready = false, modifier = Modifier.size(40.dp))
+            }
+        }
+        val styles = com.hybrid87sg.bindertracker.ui.theme.ScanButtonStyle.entries
+        com.hybrid87sg.bindertracker.ui.components.ButtonGroup(
+            options = styles.map { it.label },
+            selected = styles.indexOf(style),
+            onSelect = { com.hybrid87sg.bindertracker.ui.theme.ScanButtonSetting.setStyle(context, styles[it]) },
+        )
     }
 }
 

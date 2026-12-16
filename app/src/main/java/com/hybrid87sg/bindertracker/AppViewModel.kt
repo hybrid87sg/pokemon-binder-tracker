@@ -585,6 +585,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Binder pages and pockets (checklist #4, #36) ----
 
+    /** Where a card is in your binders, for sharing it as a picture (null = not in one). */
+    suspend fun cardWhere(cardId: String): com.hybrid87sg.bindertracker.data.CardWhere? = runCatching {
+        val uid = user.value?.uid ?: return null
+        val spot = pageDao.findCard(cardId, uid) ?: return null
+        com.hybrid87sg.bindertracker.data.CardWhere(spot, pageDao.pageNumber(spot.binderId, spot.pageCreatedAt))
+    }.getOrNull()
+
     fun pages(binderId: String): Flow<List<PageSummary>> = pageDao.observePages(binderId)
 
     /** How full each binder is, by binder ID, for the shelf and the Account totals. */

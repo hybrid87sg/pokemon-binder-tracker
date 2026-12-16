@@ -83,8 +83,11 @@ object DetailMatcher {
         }.getOrNull()
     }
 
-    /** One quick look at the camera: is a whole card in the picture, and how sharp the picture is. */
-    class Look(val card: Boolean, val sharpness: Double)
+    /**
+     * One quick look at the camera: is a whole card in the picture, how sharp the picture is,
+     * and the card's four [corners] in the photo's pixels (x0, y0, x1, y1, ...) when one was found.
+     */
+    class Look(val card: Boolean, val sharpness: Double, val corners: FloatArray? = null)
 
     /**
      * A quick look, a few times a second ("snap once", Ril 2026-12-06): finds a
@@ -117,26 +120,31 @@ object DetailMatcher {
             val w = small.width
             val h = small.height
             val area = w.toDouble() * h
-            val card = contours.sortedByDescending { Imgproc.contourArea(it) }.take(3).any { c ->
-                if (Imgproc.contourArea(c) < area * MIN_CARD_AREA) return@any false
+            var corners: FloatArray? = null
+            for (c in contours.sortedByDescending { Imgproc.contourArea(it) }.take(3)) {
+                if (Imgproc.contourArea(c) < area * MIN_CARD_AREA) continue
                 val curve = MatOfPoint2f(*c.toArray()).keep()
                 val quad = MatOfPoint2f().keep().also { Imgproc.approxPolyDP(curve, it, 0.02 * Imgproc.arcLength(curve, true), true) }
-                if (quad.rows() != 4) return@any false
+                if (quad.rows() != 4) continue
                 val box = Imgproc.boundingRect(quad)
                 // Wholly inside: not touching the picture's edges.
                 val inside = box.x > 2 && box.y > 2 && box.x + box.width < w - 2 && box.y + box.height < h - 2
                 // Card-shaped: 63 x 88 mm, upright, with some slack for tilt.
                 val ratio = box.width.toDouble() / box.height
-                inside && ratio in 0.55..0.9
+                if (!inside || ratio !in 0.55..0.9) continue
+                // Back to the full photo's pixels.
+                val back = photo.width.toFloat() / w
+                corners = FloatArray(8).also { out -> quad.toArray().forEachIndexed { i, p -> out[i * 2] = p.x.toFloat() * back; out[i * 2 + 1] = p.y.toFloat() * back } }
+                break
             }
             if (small !== photo) small.recycle()
-            Look(card, sharp)
+            Look(corners != null, sharp, corners)
         }.getOrDefault(Look(false, 0.0)).also { mats.forEach { m -> runCatching { m.release() } } }
     }
 
     // The small copy [look] works on, and how much of it a card must cover.
     private const val LOOK_W = 360
-    private const val MIN_CARD_AREA = 0.35
+    private const val MIN_CARD_AREA = 0.25
 
     /** The small details of a picture: where they are, and what each looks like. */
     private class Details(val points: MatOfKeyPoint, val looks: Mat)

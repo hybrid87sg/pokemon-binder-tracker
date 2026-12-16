@@ -165,6 +165,7 @@ class MainActivity : ComponentActivity() {
         // anything is drawn, so the first frame already has the right ones.
         ThemeSetting.load(this)
         com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.load(this)
+        com.hybrid87sg.bindertracker.ui.theme.ScanButtonSetting.load(this)
         AppColourSetting.load(this)
         com.hybrid87sg.bindertracker.ui.theme.PagePatternSetting.load(this)
         val startDark = ThemeSetting.isDark(ThemeSetting.mode, ThemeSetting.phoneIsDark(this))
@@ -671,6 +672,7 @@ private fun App(
                     onScanInto = { card, spot -> nav.navigate("scancard/${spot.pageId}/${spot.position}?want=${Uri.encode(card.name)}") },
                     loadPokedex = vm::pokedex,
                     loadOwnedNames = vm::ownedCardNames,
+                    loadWhere = vm::cardWhere,
                     myPicture = remember {
                         MyPictureActions(
                             check = { card, uri -> vm.checkMyPicture(card, uri) },

@@ -2,6 +2,7 @@ package com.hybrid87sg.bindertracker.ui.screens
 
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxScope
@@ -53,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.geometry.Size as GeoSize
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -84,6 +93,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.hybrid87sg.bindertracker.GuideRect
+import com.hybrid87sg.bindertracker.scan.CardFit
 import com.hybrid87sg.bindertracker.data.Card
 import com.hybrid87sg.bindertracker.data.PocketWithCard
 import com.hybrid87sg.bindertracker.scan.LiveCheck
@@ -107,7 +117,7 @@ private val CamDark = Color(0xFF121211)
 private val CamLight = Color(0xFFF6F4EF)
 private val CamMuted = Color(0xFFB8B4A8)
 private val LockGreen = Color(0xFF8CF0C8)
-private val WaitGold = Color(0xFFFFD36E)
+internal val WaitGold = Color(0xFFFFD36E)
 private val FailRed = Color(0xFFFFB4AB)
 
 // Scanning a missing card: how many failed tries before we suggest searching for it.
@@ -146,11 +156,13 @@ class LiveScanActions(
 /** Where the frame sits on the camera preview (in screen pixels), to cut it out of each camera picture. */
 private data class CropBox(val previewW: Float, val previewH: Float, val left: Float, val top: Float, val right: Float, val bottom: Float) {
     /**
-     * Cuts the frame out of an upright camera picture. The preview fills the
-     * screen and trims the picture's edges ("fill centre"), so we undo that.
-     * A little extra round the frame is kept, so the card's edges are in.
+     * Cuts the frame out of a camera picture. [seen] is the part of the
+     * picture the preview shows (the camera's crop rect, in the sideways
+     * picture's pixels); with none, it's worked out the way the preview fills
+     * the screen and trims the picture's edges ("fill centre"). A little extra
+     * round the frame is kept ([MARGIN]), so the card's edges are in.
      */
-    fun cut(picture: Bitmap, turn: Int = 0): Bitmap? {
+    fun cut(picture: Bitmap, turn: Int = 0, seen: android.graphics.Rect? = null): Bitmap? {
         // The camera's picture may be sideways ([turn] degrees clockwise to be
         // upright). Work out the frame in the upright picture, then find the same
         // part of the sideways one, so only that small part is copied and turned
@@ -160,17 +172,31 @@ private data class CropBox(val previewW: Float, val previewH: Float, val left: F
         val rawH = picture.height
         val upW = if (quarter) rawH else rawW
         val upH = if (quarter) rawW else rawH
-        val w = upW.toFloat()
-        val h = upH.toFloat()
-        if (w <= 0f || h <= 0f || previewW <= 0f || previewH <= 0f) return null
-        val scale = max(previewW / w, previewH / h)
-        val offX = (w * scale - previewW) / 2f
-        val offY = (h * scale - previewH) / 2f
-        val margin = (right - left) * 0.06f
-        val l = (((left - margin) + offX) / scale).roundToInt().coerceIn(0, upW - 1)
-        val t = (((top - margin) + offY) / scale).roundToInt().coerceIn(0, upH - 1)
-        val r = (((right + margin) + offX) / scale).roundToInt().coerceIn(l + 1, upW)
-        val b = (((bottom + margin) + offY) / scale).roundToInt().coerceIn(t + 1, upH)
+        if (upW <= 0 || upH <= 0 || previewW <= 0f || previewH <= 0f) return null
+        // The part the preview shows, in the upright picture: left, top, width, height.
+        val crop = seen?.takeIf { it.width() > 0 && it.height() > 0 && it.right <= rawW && it.bottom <= rawH }
+        val (vx, vy, vw, vh) = if (crop != null) {
+            // "Line it up" (2026-12-16): the camera says exactly which part the preview shows,
+            // so the cut-out matches the brackets on every phone instead of being guessed.
+            when (turn) {
+                90 -> listOf(rawH - crop.bottom, crop.left, crop.height(), crop.width())
+                180 -> listOf(rawW - crop.right, rawH - crop.bottom, crop.width(), crop.height())
+                270 -> listOf(crop.top, rawW - crop.right, crop.height(), crop.width())
+                else -> listOf(crop.left, crop.top, crop.width(), crop.height())
+            }.map { it.toFloat() }
+        } else {
+            val scale = max(previewW / upW, previewH / upH)
+            val shownW = previewW / scale
+            val shownH = previewH / scale
+            listOf((upW - shownW) / 2f, (upH - shownH) / 2f, shownW, shownH)
+        }
+        val sx = vw / previewW
+        val sy = vh / previewH
+        val margin = (right - left) * MARGIN
+        val l = (vx + (left - margin) * sx).roundToInt().coerceIn(0, upW - 1)
+        val t = (vy + (top - margin) * sy).roundToInt().coerceIn(0, upH - 1)
+        val r = (vx + (right + margin) * sx).roundToInt().coerceIn(l + 1, upW)
+        val b = (vy + (bottom + margin) * sy).roundToInt().coerceIn(t + 1, upH)
         // The same box in the sideways picture: x0, y0, x1, y1.
         val (x0, y0, x1, y1) = when (turn) {
             90 -> listOf(t, rawH - r, b, rawH - l)
@@ -188,6 +214,11 @@ private data class CropBox(val previewW: Float, val previewH: Float, val left: F
         val cut = Bitmap.createBitmap(picture, x0, y0, x1 - x0, y1 - y0, m, true)
         // The camera's picture is filled again for the next look, so never hand it on itself.
         return if (cut === picture) picture.copy(picture.config ?: Bitmap.Config.ARGB_8888, false) else cut
+    }
+
+    companion object {
+        // Extra kept round the frame on every side, as a share of the frame's width.
+        const val MARGIN = 0.06f
     }
 }
 
@@ -223,7 +254,7 @@ fun LiveScanRoute(
 
     var position by remember { mutableIntStateOf(startPosition) }
     var ladder by remember { mutableStateOf(Ladder()) }
-    var status by remember { mutableStateOf("Hold the card inside the frame") }
+    var status by remember { mutableStateOf("Line the card up, then tap the ball") }
     var locked by remember { mutableStateOf(false) }
     var added by remember { mutableStateOf<String?>(null) }
     var capturing by remember { mutableStateOf(false) }
@@ -235,8 +266,6 @@ fun LiveScanRoute(
     val currentAutoNext by rememberUpdatedState(autoNext)
 
     LaunchedEffect(Unit) {
-        var needGap = false
-        var lastName: String? = null
         var misses = 0
         // A card found by its number alone (name unreadable) must be found the same way on a second photo.
         var numberOnlyId: String? = null
@@ -263,7 +292,7 @@ fun LiveScanRoute(
             misses++
             ladder = Ladder()
             locked = false
-            status = if (misses >= 3) "Can't read this card. Move closer, or tilt it away from the light." else "A bit blurry, snapping again"
+            status = if (misses >= 3) "Can't read this card. Move closer, or tilt it away from the light." else "Couldn't read it. Line it up and tap again."
         }
 
         // Puts the card in the pocket. Returns true when the screen is finished.
@@ -271,7 +300,7 @@ fun LiveScanRoute(
             locked = true
             actions.place(position, card, picture)
             placed += position
-            added = "Added ${card.name} to pocket ${position + 1}"
+            added = "Caught ${card.name}! In pocket ${position + 1}"
             status = "Got it"
             val next = if (currentAutoNext) nextPocketToScan(currentPockets, position, placed) else null
             delay(900)
@@ -281,30 +310,22 @@ fun LiveScanRoute(
                 return true
             }
             position = next
-            needGap = true
             ladder = Ladder()
             locked = false
-            status = "Now pocket ${next + 1}. Take the card away and show the next one."
+            status = "Now pocket ${next + 1}. Line up the next card and tap the ball."
             return false
         }
 
         while (true) {
             // Waiting for "Search for it" or "Keep scanning".
             if (giveUp) snapshotFlow { giveUp }.first { !it }
-            // After a card is added, wait for it to be taken away (or a different card).
-            if (needGap) {
-                camera.awaitGone(lastName)
-                needGap = false
-                status = "Hold the card inside the frame"
-            }
             val shot = camera.snap()
             val picture = shot.picture
-            status = "Got it. You can move the card"
+            status = "Got it. Reading the card…"
             ladder = Ladder(number = StepRow(StepState.Checking, ""))
             val read = shot.read ?: runCatching { PageReader.readCard(textReader, picture) }.getOrNull()
             if (read == null || (read.name == null && read.number == null)) { missed(); continue }
             val check = runCatching { actions.check(read) }.getOrDefault(LiveCheck.NoCard)
-            lastName = read.name
             ladder = ladderFor(read, check)
             when (check) {
                 is LiveCheck.NoCard -> missed()
@@ -316,7 +337,6 @@ fun LiveScanRoute(
                     }
                     misses = 0
                     numberOnlyId = null
-                    lastName = check.card.name
                     if (place(check.card, picture)) break
                 }
                 is LiveCheck.Unsure -> {
@@ -328,7 +348,6 @@ fun LiveScanRoute(
                     if (card != null) {
                         misses = 0
                         ladder = ladder.copy(artwork = StepRow(StepState.Found, "1 clear match"))
-                        lastName = card.name
                         if (place(card, picture)) break
                         continue
                     }
@@ -377,8 +396,11 @@ fun LiveScanRoute(
     LiveScanScreen(
         position = position,
         ladder = ladder,
-        status = status,
-        locked = locked || camera.cardInFrame,
+        status = if (camera.hold > 0f && camera.snapped == null) "Hold still…" else status,
+        locked = locked || camera.snapped != null || camera.cardInFrame,
+        ready = camera.cardInFrame,
+        hold = camera.hold,
+        tip = camera.tip,
         added = added,
         autoNext = autoNext,
         onAutoNextChange = onAutoNextChange,
@@ -393,7 +415,7 @@ fun LiveScanRoute(
         onKeepScanning = {
             fails = 0
             giveUp = false
-            status = "Hold the card inside the frame"
+            status = "Line the card up, then tap the ball"
         },
         onPreviewPositioned = { previewBounds = it },
         onGuidePositioned = { guideBounds = it },
@@ -432,17 +454,20 @@ internal class CardCamera(
     var snapped by mutableStateOf<Bitmap?>(null)
     // Goes up by one for each snap, to flash the screen.
     var snaps by mutableIntStateOf(0)
-    // The shutter button was tapped: snap the next look straight away.
+    // The shutter button was tapped: snap once the shake from the tap has settled.
     val snapNow = AtomicBoolean(false)
+    // After the shutter is tapped: how far through taking the photo (0 to 1); "Hold still…".
+    var hold by mutableFloatStateOf(0f)
+    // What to change so the card lines up ("Move closer"), or null.
+    var tip by mutableStateOf<String?>(null)
 }
 
 /** A photo snapped for reading, and what was already read on it (if anything). */
 internal class Snap(val picture: Bitmap, val read: ReadCard?)
 
-// While a whole card is in the frame, the sharper of this many looks (~0.2 s apart) is snapped.
-private const val SNAP_AFTER_LOOKS = 2
-// With no card outline (a card in a sleeve or a binder pocket), the writing is read every this many looks.
-private const val READ_EVERY = 2
+// The shutter: wait this long for the shake from the tap to settle, then keep the sharpest of this many looks.
+private const val SHUTTER_SETTLE_MS = 300L
+private const val SHUTTER_LOOKS = 3
 
 /** Takes the next picture from the camera, then lets it send another. */
 private suspend fun CardCamera.nextLook(): Bitmap {
@@ -452,61 +477,62 @@ private suspend fun CardCamera.nextLook(): Bitmap {
 }
 
 /**
- * "Snap once" (Ril, 2026-12-06): waits for a card and picks one photo of it,
- * so nobody has to hold the card still while it's read. While the whole card
- * is inside the frame, the sharper of two looks is snapped. A card whose
- * outline can't be seen (in a sleeve or a binder pocket) is snapped as soon
- * as its writing can be read. The shutter button snaps the next look.
+ * Waits for the shutter (Ril, 2026-12-16: no more snapping by itself). Until
+ * it's tapped, each look checks the card against the frame's corners
+ * ([CardFit]): [CardCamera.tip] says what to change, and [CardCamera.cardInFrame]
+ * turns the corners green and lights up the ball when it lines up. After the
+ * tap it waits [SHUTTER_SETTLE_MS] for the shake to settle, then snaps the
+ * sharpest of the next [SHUTTER_LOOKS] looks.
  */
 internal suspend fun CardCamera.snap(): Snap {
     snapped = null
+    hold = 0f
+    tip = null
+    // A tap from before (while the last photo was read) doesn't count.
+    snapNow.set(false)
     // A picture left waiting from before is old: start from a fresh one.
     frames.tryReceive()
     busy.set(false)
+    // When the shutter was tapped (0 = not yet), and the sharpest look since.
+    var tappedAt = 0L
+    var tapLooks = 0
     var best: Bitmap? = null
     var bestSharp = -1.0
-    var seen = 0
-    var looks = 0
     while (true) {
         val picture = nextLook()
-        if (snapNow.getAndSet(false)) return taken(Snap(picture, null))
+        val now = SystemClock.elapsedRealtime()
+        if (tappedAt == 0L && snapNow.getAndSet(false)) {
+            tappedAt = now
+            tip = null
+            hold = 0.01f
+        }
+        if (tappedAt > 0 && now - tappedAt < SHUTTER_SETTLE_MS) continue
         val look = withContext(Dispatchers.Default) { DetailMatcher.look(picture) }
-        if (look.card) {
-            cardInFrame = true
-            seen++
+        if (tappedAt > 0) {
             if (look.sharpness > bestSharp) { best = picture; bestSharp = look.sharpness }
-            if (seen >= SNAP_AFTER_LOOKS) return taken(Snap(best ?: picture, null))
+            hold = (++tapLooks).toFloat() / SHUTTER_LOOKS
+            if (tapLooks >= SHUTTER_LOOKS) return taken(Snap(best ?: picture, null))
+            continue
+        }
+        val corners = look.corners
+        if (look.card && corners != null) {
+            val fit = CardFit.fit(corners, picture.width, picture.height, CropBox.MARGIN)
+            cardInFrame = fit.aligned
+            tip = fit.tip
         } else {
             cardInFrame = false
-            seen = 0; best = null; bestSharp = -1.0
-            looks++
-            if (looks % READ_EVERY == 0) {
-                val read = runCatching { PageReader.readCard(textReader, picture) }.getOrNull()
-                if (read != null && (read.name != null || read.number != null)) return taken(Snap(picture, read))
-            }
+            tip = null
         }
     }
 }
 
 private fun CardCamera.taken(shot: Snap): Snap {
     cardInFrame = false
+    tip = null
+    hold = 0f
     snapped = shot.picture
     snaps += 1
     return shot
-}
-
-/**
- * Waits until the card that was just read ([name]) is taken away: nothing
- * readable in the frame, or a different card.
- */
-internal suspend fun CardCamera.awaitGone(name: String?) {
-    while (true) {
-        val picture = nextLook()
-        if (snapNow.get()) return
-        val read = runCatching { PageReader.readCard(textReader, picture) }.getOrNull() ?: continue
-        if (read.name == null && read.number == null) return
-        if (name != null && read.name != null && !read.name.equals(name, ignoreCase = true)) return
-    }
 }
 
 /** The flash, the click, and the snapped photo parked in the top corner while it's read. */
@@ -547,21 +573,71 @@ internal fun BoxScope.SnapOverlay(camera: CardCamera) {
     }
 }
 
-/** The shutter: snaps the photo now, for cards the camera doesn't snap by itself. */
+/**
+ * The shutter, a Poké Ball (Ril, 2026-12-16): the only way to take the photo.
+ * Its centre lights up when the card lines up ([ready]); tapping presses it in
+ * and gives it a little wobble. Its look is Me > Appearance > Scan button.
+ */
 @Composable
-internal fun SnapButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SnapButton(onClick: () -> Unit, ready: Boolean = false, modifier: Modifier = Modifier) {
+    val style = com.hybrid87sg.bindertracker.ui.theme.ScanButtonSetting.style
+    val wobble = remember { Animatable(0f) }
+    val press = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(64.dp).clip(CircleShape)
-                .border(4.dp, Color.White, CircleShape)
-                .background(Color.White.copy(alpha = 0.18f))
-                .clickable(onClickLabel = "Take the photo now", role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-                .semantics { contentDescription = "Take the photo now" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(46.dp).background(Color.White, CircleShape))
+        PokeBall(
+            style = style,
+            ready = ready,
+            modifier = Modifier.size(80.dp)
+                .graphicsLayer { rotationZ = wobble.value; scaleX = press.value; scaleY = press.value }
+                .clip(CircleShape)
+                .clickable(onClickLabel = "Take the photo", role = androidx.compose.ui.semantics.Role.Button) {
+                    onClick()
+                    scope.launch {
+                        press.animateTo(0.9f, tween(90))
+                        press.animateTo(1f, tween(140))
+                    }
+                    scope.launch {
+                        for (angle in listOf(-14f, 10f, -5f, 0f)) wobble.animateTo(angle, tween(110))
+                    }
+                }
+                .semantics { contentDescription = "Take the photo" },
+        )
+        Text("Tap to snap", color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** A Poké Ball drawn in one of the [com.hybrid87sg.bindertracker.ui.theme.ScanButtonStyle]s. */
+@Composable
+internal fun PokeBall(
+    style: com.hybrid87sg.bindertracker.ui.theme.ScanButtonStyle,
+    ready: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val glow by animateFloatAsState(if (ready) 1f else 0f, tween(250), label = "ready")
+    val appColour = AppColors.Accent
+    Canvas(modifier) {
+        val r = size.minDimension / 2f
+        val c = center
+        val outline = style == com.hybrid87sg.bindertracker.ui.theme.ScanButtonStyle.Outline
+        val rim = if (outline) Color.White else Color(0xFF1B1B1B)
+        val band = r * 0.16f
+        val rimW = r * 0.08f
+        if (!outline) {
+            val top = if (style == com.hybrid87sg.bindertracker.ui.theme.ScanButtonStyle.AppColour) appColour else Color(0xFFE3350D)
+            drawArc(top, 180f, 180f, useCenter = true, topLeft = Offset(c.x - r, c.y - r), size = GeoSize(r * 2, r * 2))
+            drawArc(Color(0xFFF4F4F2), 0f, 180f, useCenter = true, topLeft = Offset(c.x - r, c.y - r), size = GeoSize(r * 2, r * 2))
+        } else {
+            drawCircle(Color.Black.copy(alpha = 0.25f), r)
         }
-        Text("or tap to snap", color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        drawRect(rim, topLeft = Offset(c.x - r, c.y - band / 2f), size = GeoSize(r * 2, band))
+        drawCircle(rim, r - rimW / 2f, style = Stroke(rimW))
+        // The centre button: glows green when the card lines up.
+        val inner = r * 0.34f
+        if (glow > 0f) drawCircle(LockGreen.copy(alpha = 0.55f * glow), inner * (1.4f + 0.4f * glow))
+        drawCircle(rim, inner)
+        val face = if (outline) lerp(Color.Transparent, LockGreen, glow) else lerp(Color(0xFFF4F4F2), Color.White, glow)
+        drawCircle(if (outline && glow == 0f) Color(0xFF121211) else face, inner * 0.7f)
     }
 }
 
@@ -629,7 +705,7 @@ internal fun rememberCardCamera(): CardCamera {
                         b.copyPixelsFromBuffer(plane.buffer)
                         b
                     } else proxy.toBitmap()
-                    box.cut(full, proxy.imageInfo.rotationDegrees)?.let { picture ->
+                    box.cut(full, proxy.imageInfo.rotationDegrees, proxy.cropRect.takeIf { full.width == proxy.width && full.height == proxy.height })?.let { picture ->
                         busy.set(true)
                         frames.trySend(picture)
                     }
@@ -736,6 +812,11 @@ fun LiveScanScreen(
     // The shutter button (null = none), and the snap flash + photo drawn over everything.
     onSnap: (() -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
+    // Holding still: how far through (0 to 1), and what to change so the card lines up.
+    hold: Float = 0f,
+    tip: String? = null,
+    // The card lines up with the frame: the ball's centre lights up.
+    ready: Boolean = false,
 ) {
     Box(Modifier.fillMaxSize().background(CamDark)) {
         cameraPreview(Modifier.fillMaxSize().onGloballyPositioned { onPreviewPositioned(it.boundsInRoot()) })
@@ -754,23 +835,13 @@ fun LiveScanScreen(
                 val aspect = 63f / 88f
                 val frameWidth = if (maxWidth < maxHeight * aspect) maxWidth else maxHeight * aspect
                 val corner by animateColorAsState(if (locked) LockGreen else CamLight, label = "corners")
+                val held by animateFloatAsState(hold, tween(180), label = "hold")
                 Box(
                     Modifier.width(frameWidth).aspectRatio(aspect)
                         .onGloballyPositioned { onGuidePositioned(it.boundsInRoot()) }
-                        .drawBehind {
-                            // Corner brackets round the card.
-                            val len = 24.dp.toPx()
-                            val w = 3.5.dp.toPx()
-                            val s = size
-                            listOf(
-                                Offset(0f, 0f) to Offset(1f, 1f), Offset(s.width, 0f) to Offset(-1f, 1f),
-                                Offset(0f, s.height) to Offset(1f, -1f), Offset(s.width, s.height) to Offset(-1f, -1f),
-                            ).forEach { (p, d) ->
-                                drawLine(corner, p, Offset(p.x + d.x * len, p.y), w, cap = StrokeCap.Round)
-                                drawLine(corner, p, Offset(p.x, p.y + d.y * len), w, cap = StrokeCap.Round)
-                            }
-                        },
+                        .drawBehind { drawScanCorners(corner, if (locked) 0f else held) },
                 )
+                ScanTip(tip, Modifier.align(Alignment.TopCenter))
                 Text(
                     added ?: status,
                     color = Color.White,
@@ -783,7 +854,7 @@ fun LiveScanScreen(
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
-            if (onSnap != null && !giveUp) SnapButton(onSnap, Modifier.fillMaxWidth().padding(bottom = 10.dp))
+            if (onSnap != null && !giveUp) SnapButton(onSnap, ready, Modifier.fillMaxWidth().padding(bottom = 10.dp))
             // Missing card: one dot per try, red once it has failed.
             if (tries != null) {
                 Row(
@@ -874,4 +945,40 @@ private fun LadderRow(number: Int, label: String, row: StepRow) {
             modifier = Modifier.weight(1.2f, fill = false),
         )
     }
+}
+
+/** The frame's corner brackets; while the card is held still they fill up gold from each corner ([hold], 0 to 1). */
+internal fun DrawScope.drawScanCorners(corner: Color, hold: Float) {
+    val len = 24.dp.toPx()
+    val w = 3.5.dp.toPx()
+    val s = size
+    listOf(
+        Offset(0f, 0f) to Offset(1f, 1f), Offset(s.width, 0f) to Offset(-1f, 1f),
+        Offset(0f, s.height) to Offset(1f, -1f), Offset(s.width, s.height) to Offset(-1f, -1f),
+    ).forEach { (p, d) ->
+        drawLine(corner, p, Offset(p.x + d.x * len, p.y), w, cap = StrokeCap.Round)
+        drawLine(corner, p, Offset(p.x, p.y + d.y * len), w, cap = StrokeCap.Round)
+        if (hold > 0f) {
+            val f = len * hold.coerceIn(0f, 1f)
+            drawLine(WaitGold, p, Offset(p.x + d.x * f, p.y), w + 1.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(WaitGold, p, Offset(p.x, p.y + d.y * f), w + 1.dp.toPx(), cap = StrokeCap.Round)
+        }
+    }
+}
+
+/** What to change so the card lines up ("Move closer"), above the frame. */
+@Composable
+internal fun ScanTip(tip: String?, modifier: Modifier = Modifier) {
+    if (tip == null) return
+    Text(
+        tip,
+        color = WaitGold,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .background(CamDark.copy(alpha = 0.7f), RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+    )
 }
