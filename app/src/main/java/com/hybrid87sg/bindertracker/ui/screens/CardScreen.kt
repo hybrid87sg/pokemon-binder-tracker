@@ -173,6 +173,8 @@ fun CardRoute(
     loadOwnedNames: suspend () -> Set<String> = { emptySet() },
     // "Use my picture" for cards with no picture (null = not offered).
     myPicture: MyPictureActions? = null,
+    // Where a card is in your binders, for Share as picture (null = not in one, no Share button).
+    loadWhere: suspend (String) -> com.hybrid87sg.bindertracker.data.CardWhere? = { null },
 ) {
     val items = browse.items
     var index by rememberSaveable { mutableIntStateOf(browse.start.coerceIn(0, (items.size - 1).coerceAtLeast(0))) }
@@ -213,6 +215,11 @@ fun CardRoute(
         rates = runCatching { loadRates() }.getOrNull()
         ratesLoaded = true
     }
+    // Where each card is in your binders (kept while you swipe).
+    val wheres = remember { mutableStateMapOf<String, com.hybrid87sg.bindertracker.data.CardWhere>() }
+    LaunchedEffect(item.cardId) {
+        if (item.cardId !in wheres) loadWhere(item.cardId)?.let { wheres[item.cardId] = it }
+    }
     val card = cards[item.cardId] ?: return
     BackHandler { onBack(item) }
     CardScreen(
@@ -233,6 +240,7 @@ fun CardRoute(
         onDexRetry = { dexAttempt++ },
         ownedNames = ownedNames,
         myPicture = myPicture,
+        where = wheres[card.id],
     )
 }
 
@@ -285,8 +293,11 @@ fun CardScreen(
     onDexRetry: () -> Unit = {},
     ownedNames: Set<String> = emptySet(),
     myPicture: MyPictureActions? = null,
+    // Where this card is in your binders: shows the Share button (null = not in one).
+    where: com.hybrid87sg.bindertracker.data.CardWhere? = null,
 ) {
     var fullScreen by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     // Which picture the card is showing: the website's, yours, a friend's, or none yet.
     var pictureFrom by remember(card.id) { mutableStateOf(PictureFrom.Website) }
     // Folded, the Pokédex box is one line until you tap it (and stays open as you swipe).
@@ -446,7 +457,11 @@ fun CardScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
-            BackButton("Back", onBack)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                BackButton("Back", onBack)
+                // Share as picture: only for cards in your binders.
+                if (where != null) ShareCardButton(onClick = { sharing = true })
+            }
             if (missing?.owned == true) InBinderTag(missing.where)
         }
         if (open) {
@@ -496,6 +511,14 @@ fun CardScreen(
         }
     }
     if (fullScreen) FullScreenCard(card, fitHeight = open, shiny = shiny) { fullScreen = false }
+    if (sharing && where != null) {
+        // The same price the binder's value uses, else the first one on the card screen; in S$ when we can.
+        val value = remember(card.id, details, rates) { shareValue(card.id, details, rates) }
+        val info = remember(card, where, details, value) {
+            shareInfo(card, where, card.rarity.ifBlank { details?.rarity.orEmpty() }, value)
+        }
+        ShareCardSheet(card, info, onDismiss = { sharing = false })
+    }
     MyPictureNote(myPictureState)
 }
 
@@ -891,4 +914,15 @@ private fun SpinShine(progress: Float, modifier: Modifier) {
             blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
         )
     }
+}
+
+/** The card's value for the share picture, e.g. "S$9.40" (null = no price known). */
+private fun shareValue(cardId: String, details: CardDetails?, rates: SgdRates?): String? {
+    com.hybrid87sg.bindertracker.data.CardFacts.known[cardId]?.let { f ->
+        val p = f.price ?: return@let
+        val cur = f.currency ?: "USD"
+        return rates?.convert(p, cur)?.let { formatMoney(it, "SGD") } ?: formatMoney(p, cur)
+    }
+    val p = details?.prices?.firstOrNull() ?: return null
+    return rates?.convert(p.amount, p.currency)?.let { formatMoney(it, "SGD") } ?: formatMoney(p.amount, p.currency)
 }

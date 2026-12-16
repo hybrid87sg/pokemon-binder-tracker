@@ -672,6 +672,7 @@ private fun App(
                     onScanInto = { card, spot -> nav.navigate("scancard/${spot.pageId}/${spot.position}?want=${Uri.encode(card.name)}") },
                     loadPokedex = vm::pokedex,
                     loadOwnedNames = vm::ownedCardNames,
+                    loadWhere = vm::cardWhere,
                     myPicture = remember {
                         MyPictureActions(
                             check = { card, uri -> vm.checkMyPicture(card, uri) },

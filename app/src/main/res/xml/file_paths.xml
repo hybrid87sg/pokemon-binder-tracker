@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The folder the installer is allowed to read downloaded updates from. -->
+<!-- Folders other apps may read from: downloaded updates (installer) and shared card pictures. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <!-- Card pictures made to share (see ShareCard.kt). -->
+    <cache-path name="shared" path="shared/" />
 </paths>

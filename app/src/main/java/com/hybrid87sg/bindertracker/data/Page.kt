@@ -100,3 +100,17 @@ data class PagePocket(
         addedAt, seriesOrder, types, category,
     )
 }
+
+/** One pocket a card is in, with its binder (see [PageDao.findCard]). */
+data class CardSpot(
+    val binderId: String,
+    val binderName: String,
+    val colorHex: String,
+    val pageId: String,
+    val pageCreatedAt: Long,
+    val position: Int,
+    val addedAt: Long?,
+)
+
+/** [spot] plus its page number in the binder (1 = first page). */
+data class CardWhere(val spot: CardSpot, val pageNumber: Int)

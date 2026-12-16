@@ -71,6 +71,24 @@ interface PageDao {
     )
     fun observeBinderPockets(binderId: String): Flow<List<PagePocket>>
 
+    /**
+     * Where a card is in your binders (the pocket it went into first), for
+     * sharing it as a picture. Null when it isn't in any of your binders.
+     */
+    @Query(
+        """
+        SELECT binders.id AS binderId, binders.name AS binderName, binders.colorHex AS colorHex,
+          pockets.pageId AS pageId, pages.createdAt AS pageCreatedAt, pockets.position AS position,
+          pockets.addedAt AS addedAt
+        FROM pockets INNER JOIN pages ON pages.id = pockets.pageId
+        INNER JOIN binders ON binders.id = pages.binderId
+        WHERE pockets.cardId = :cardId AND binders.ownerId = :ownerId
+        ORDER BY CASE WHEN pockets.addedAt IS NULL OR pockets.addedAt = 0 THEN 1 ELSE 0 END, pockets.addedAt
+        LIMIT 1
+        """,
+    )
+    suspend fun findCard(cardId: String, ownerId: String): CardSpot?
+
     @Query("SELECT * FROM pockets WHERE pageId = :pageId AND position = :position")
     suspend fun getPocket(pageId: String, position: Int): Pocket?
 
