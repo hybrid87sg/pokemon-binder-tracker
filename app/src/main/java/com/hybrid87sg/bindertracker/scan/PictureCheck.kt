@@ -91,12 +91,24 @@ object PictureCheck {
         val nameLine = sorted.firstOrNull { line -> CardTextParser.cleanName(line.text)?.let { sameName(it, cardName) } == true }
         val topName = stripName ?: sorted.firstNotNullOfOrNull { CardTextParser.cleanName(it.text) }
         val stripOk = stripName != null && sameName(stripName, cardName)
+        // A one- or two-letter name (the Supporter "N") is too short to read for sure
+        // anywhere on the card, so only an exact match in the top strip counts, and
+        // not finding it means "couldn't read it", never "a different card".
+        val short = tidyName(cardName).length < 3
+        val shortLine = if (!short) null else nameStrip.firstNotNullOfOrNull { line ->
+            CardTextParser.bareText(line.text)?.takeIf { tidyName(it) == tidyName(cardName) }
+        }
         val name = when {
-            stripOk || nameLine != null -> Mark.Ok
+            stripOk || nameLine != null || shortLine != null -> Mark.Ok
+            short -> Mark.Unread
             topName != null -> Mark.Wrong
             else -> Mark.Unread
         }
-        val shownName = if (stripOk) stripName else nameLine?.let { CardTextParser.cleanName(it.text) } ?: topName
+        val shownName = when {
+            shortLine != null -> shortLine
+            stripOk -> stripName
+            else -> nameLine?.let { CardTextParser.cleanName(it.text) } ?: topName
+        }
 
         return Result(Mark.Ok, number, name, shownNumber, shownName)
     }

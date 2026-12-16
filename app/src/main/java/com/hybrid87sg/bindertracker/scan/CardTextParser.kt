@@ -148,14 +148,68 @@ object CardTextParser {
 
     /** Tidies one line into a name, or returns null if it can't be a name. */
     fun cleanName(raw: String): String? {
+        val text = bareText(raw) ?: return null
+        // A name needs at least 3 letters (so stray marks like "~" or "V" alone are skipped).
+        if (text.count { it.isLetter() } < 3) return null
+        return text
+    }
+
+    /**
+     * One line with the labels around a name taken off ("BASIC", "STAGE 1", the HP),
+     * or null if the line is only a label ("TRAINER", "SUPPORTER", "Evolves from ...").
+     * Unlike [cleanName] a very short leftover is kept, so a one-letter name like
+     * the Supporter "N" can still be compared.
+     */
+    fun bareText(raw: String): String? {
         var text = raw.trim()
         // Remove "BASIC", "STAGE 1" etc. at the start (sometimes twice, e.g. "BASIC POKÉMON TOOL").
         repeat(2) { text = text.replace(stageBadge, "").replace(leadingNoise, "").trim() }
         if (notAName.containsMatchIn(text) || pokemonLabel.matches(text)) return null
+        if (isKindLabel(text)) return null
         text = text.replace(trailingHp, "").trim()
-        // A name needs at least 3 letters (so stray marks like "~" or "V" alone are skipped).
-        if (text.count { it.isLetter() } < 3) return null
-        return text
+        return text.ifEmpty { null }
+    }
+
+    // The card-kind words printed across the top of Trainer cards (and the stage
+    // badge of Pokémon). On Black & White and XY Trainer cards "TRAINER" is the
+    // BIGGEST word in the top strip, written in a thin outlined font, so the phone
+    // often misreads it (Ril, 2026-12-16: "TRANNER" on the N Supporter card) and
+    // the real name sits smaller in a bar underneath it.
+    private val kindLabels = listOf("trainer", "supporter", "stadium", "pokemontool", "trainertool", "basic", "stage")
+
+    /**
+     * True if every word on the line is (nearly) a card-kind label like "TRAINER"
+     * or "SUPPORTER", even with a letter or two misread ("TRANNER", "SUPPORTEB").
+     * Short labels ("ITEM", "TOOL") are only skipped when spelled right (see
+     * leadingNoise), so a real name is never thrown away for looking like one.
+     */
+    fun isKindLabel(text: String): Boolean {
+        val words = text.split(Regex("""[^\p{L}]+""")).map(::letters).filter { it.length >= 3 }
+        if (words.isEmpty()) return false
+        return words.all { w ->
+            w in shortLabels || kindLabels.any { label -> distance(w, label) <= if (label.length >= 7) 2 else 1 }
+        }
+    }
+
+    private val shortLabels = setOf("item", "tool", "ace", "spec", "acespec")
+
+    private fun letters(s: String): String =
+        java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "").lowercase().filter { it.isLetter() }
+
+    /** How many letters must change to turn [a] into [b] (Levenshtein distance). */
+    private fun distance(a: String, b: String): Int {
+        var prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            }
+            prev = cur
+        }
+        return prev[b.length]
     }
 
     /**

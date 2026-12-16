@@ -127,4 +127,38 @@ class PictureCheckTest {
         assertEquals(Mark.Ok, r.number)
         assertEquals(Outcome.Match, r.outcome)
     }
+
+    @Test fun trainerCardLabelIsNotTheName() {
+        // Ril's N Supporter (Black & White / XY layout): a big outlined "TRAINER" banner
+        // with a "SUPPORTER" tag on the right, and the name "N" smaller in a bar below.
+        val strip = listOf(
+            TextLine("TRANNER", 20, 10, 600, 120),
+            TextLine("SUPPORTER", 900, 15, 1350, 70),
+            TextLine("N", 40, 150, 80, 210),
+        )
+        assertEquals(null, com.hybrid87sg.bindertracker.scan.CardTextParser.nameFromStrip(strip))
+        val r = PictureCheck.judge(listOf(line("TRANNER", 10), line("You may draw cards", 400)), "101", "N", nameStrip = strip)
+        assertEquals(Mark.Ok, r.name)
+        assertEquals(Outcome.Match, r.outcome)
+        assertEquals("N", r.readName)
+        // "N" not read at all: unsure (you choose), not refused.
+        val missed = PictureCheck.judge(listOf(line("TRANNER", 10), line("You may draw cards", 400)), "101", "N", nameStrip = strip.take(2))
+        assertEquals(Outcome.Unsure, missed.outcome)
+        // A longer Trainer name under the banner is found the same way.
+        val boss = listOf(TextLine("TRAlNER", 20, 10, 600, 120), TextLine("SUPPORTER", 900, 15, 1350, 70), TextLine("Boss's Orders", 40, 150, 700, 210))
+        assertEquals(Outcome.Match, PictureCheck.judge(emptyList(), "132", "Boss's Orders", nameStrip = boss).outcome)
+    }
+
+    @Test fun kindLabelsNeverEatRealNames() {
+        val p = com.hybrid87sg.bindertracker.scan.CardTextParser
+        assertTrue(p.isKindLabel("TRANNER"))
+        assertTrue(p.isKindLabel("Trainer"))
+        assertTrue(p.isKindLabel("SUPPORTEB"))
+        assertTrue(p.isKindLabel("TRAINER SUPPORTER"))
+        assertFalse(p.isKindLabel("Trainers' Mail"))
+        assertFalse(p.isKindLabel("Trapinch"))
+        assertFalse(p.isKindLabel("Starmie"))
+        assertFalse(p.isKindLabel("Basculin"))
+        assertEquals("Trainers' Mail", p.cleanName("Trainers' Mail"))
+    }
 }
