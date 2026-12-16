@@ -439,6 +439,31 @@ private fun Canvas.watermark(f: Fonts, ink: Int, right: Float, baseline: Float) 
     fill.color = WHITE; drawCircle(cx, cy, 0.8f * U, fill); drawCircle(cx, cy, 0.8f * U, stroke)
 }
 
+private fun tagLabel(f: Fonts, s: Float) = textPaint(f.bold, 2.6f * U * s, 0xFF3A2306.toInt()).apply { alpha = 205; letterSpacing = 0.06f }
+private fun tagPrice(f: Fonts, s: Float) = textPaint(f.bold, 7 * U * s, 0xFF3A2306.toInt())
+private fun tagHeight(s: Float) = 12 * U * s
+private fun tagWidth(f: Fonts, text: String, s: Float) =
+    maxOf(tagPrice(f, s).measureText(text), tagLabel(f, s).measureText("VALUE")) + 6 * U * s
+
+/** A gold "VALUE S$31.20" price tag with its top left corner at [left], [top]. */
+private fun Canvas.valueTag(f: Fonts, text: String, left: Float, top: Float, scale: Float = 1f, rotate: Float = 0f, shadow: Boolean = true) {
+    val w = tagWidth(f, text, scale)
+    val h = tagHeight(scale)
+    val box = RectF(left, top, left + w, top + h)
+    save()
+    rotate(rotate, box.centerX(), box.centerY())
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(box.left, box.top, box.right, box.bottom, 0xFFFFE58A.toInt(), 0xFFE9AD2C.toInt(), Shader.TileMode.CLAMP)
+        if (shadow) setShadowLayer(3 * U * scale, 0f, 1.6f * U * scale, 0x8C000000.toInt())
+    }
+    drawRoundRect(box, 2.4f * U * scale, 2.4f * U * scale, fill)
+    val label = tagLabel(f, scale).apply { textAlign = Paint.Align.CENTER }
+    drawText("VALUE", box.centerX(), box.top + 4.2f * U * scale, label)
+    val price = tagPrice(f, scale).apply { textAlign = Paint.Align.CENTER }
+    drawText(text, box.centerX(), box.bottom - 2.2f * U * scale, price)
+    restore()
+}
+
 /** Showcase: the card big on the binder's colour, the name under it and a "date added" pill. */
 private fun drawShowcase(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, art: Bitmap?) {
     val base = info.binderColour
@@ -460,7 +485,6 @@ private fun drawShowcase(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, 
     c.line(info.name, W / 2f, y, textPaint(f.bold, 8 * U, ink, Paint.Align.CENTER), W - 12 * U)
     val sub = listOfNotNull(
         if (bits.set) listOfNotNull(info.setName, info.number.let { "#$it" }).joinToString(" · ") else null,
-        if (bits.value) info.value else null,
     ).joinToString(" · ")
     if (sub.isNotEmpty()) {
         y += 5.4f * U
@@ -479,6 +503,8 @@ private fun drawShowcase(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, 
         c.drawRoundRect(box, ph / 2, ph / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (ink == WHITE) 0x47000000 else 0x33FFFFFF })
         c.line(pill, W / 2f, box.centerY() + 1.35f * U, p, tw)
     }
+    // The value on its own gold price tag in the top corner, tilted like a shop sticker.
+    if (bits.value) info.value?.let { c.valueTag(f, it, 5 * U, 5 * U, rotate = -6f) }
 }
 
 /** In the pocket: the card lifted out of its pocket on a binder page, with a calendar-style "Added" stamp. */
@@ -526,7 +552,6 @@ private fun drawPocket(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, ar
     val lines = listOfNotNull(
         listOfNotNull(
             if (bits.set) listOfNotNull(info.setName, "#${info.number}").joinToString(" · ") else null,
-            if (bits.value) info.value else null,
         ).joinToString(" · ").ifEmpty { null },
         if (bits.binder) "${info.binderName} · page ${info.pageNumber}, pocket ${info.pocket}" else null,
         if (bits.date && date == null) "In my binder" else null,
@@ -540,6 +565,8 @@ private fun drawPocket(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, ar
         c.drawText(dateText(info, "d") ?: "", mid, box.top + 10 * U, textPaint(f.bold, 6.4f * U, DARK_INK, Paint.Align.CENTER))
         c.drawText((dateText(info, "MMM yyyy") ?: "").uppercase(Locale.UK), mid, box.top + 13.3f * U, textPaint(f.bold, 2.8f * U, DARK_INK, Paint.Align.CENTER))
     }
+    // The same gold price tag, stuck on the page beside the card.
+    if (bits.value) info.value?.let { c.valueTag(f, it, 9 * U, 12 * U, rotate = -6f) }
 }
 
 /** Collector label: the card in a clear case like a graded card, with a label in the binder's colour on top. */
@@ -559,12 +586,15 @@ private fun drawLabel(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, art
     }
     val rightLines = buildList {
         if (bits.date) { val d = dateText(info); if (d != null) { add("Added"); add(d) } else add("In my binder") }
-        if (bits.value) info.value?.let { add(it) }
     }
+    // The value as a small gold block under the right column, where a graded card shows its grade.
+    val value = if (bits.value) info.value else null
+    val tagScale = 0.7f
     val lineH = 3.8f * U
     val labelPadV = 2.4f * U
     val titleH = 5.6f * U
-    val labelH = labelPadV * 2 + maxOf(titleH + leftLines.size * lineH, (if (bits.set) titleH else 0f) + rightLines.size * lineH)
+    val labelH = labelPadV * 2 + maxOf(titleH + leftLines.size * lineH, (if (bits.set) titleH else 0f) + rightLines.size * lineH +
+        (value?.let { 1.4f * U + tagHeight(tagScale) } ?: 0f))
     val labelTop = 5 * U + inset
     val label = RectF(slabL + inset, labelTop, slabR - inset, labelTop + labelH)
     val winTop = label.bottom + inset
@@ -594,6 +624,10 @@ private fun drawLabel(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, art
     }
     val smallR = textPaint(f.regular, 2.9f * U, ink, Paint.Align.RIGHT)
     rightLines.forEach { ry += lineH; c.line(it, r, ry, smallR, rightW) }
+    value?.let {
+        val w = tagWidth(f, it, tagScale)
+        c.valueTag(f, it, r - w, ry + 1.4f * U + (if (rightLines.isEmpty()) 0f else 1f * U), scale = tagScale, shadow = false)
+    }
     // The window with the card in it.
     c.drawRoundRect(win, 1.6f * U, 1.6f * U, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE9E9E9.toInt() })
     val art0 = RectF(win.left + 3 * U, win.top + 3 * U, win.right - 3 * U, win.bottom - 3 * U)
