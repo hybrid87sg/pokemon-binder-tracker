@@ -11,7 +11,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.snapshotFlow
-import android.media.MediaActionSound
 import com.hybrid87sg.bindertracker.scan.DetailMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -536,15 +535,12 @@ private fun CardCamera.taken(shot: Snap): Snap {
     return shot
 }
 
-/** The flash, the click, and the snapped photo parked in the top corner while it's read. */
+/** The flash (no click sound, Ril 2026-12-17) and the snapped photo parked in the top corner while it's read. */
 @Composable
 internal fun BoxScope.SnapOverlay(camera: CardCamera) {
     val flash = remember { Animatable(0f) }
-    val sound = remember { runCatching { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }.getOrNull() }
-    DisposableEffect(Unit) { onDispose { sound?.release() } }
     LaunchedEffect(camera.snaps) {
         if (camera.snaps > 0) {
-            runCatching { sound?.play(MediaActionSound.SHUTTER_CLICK) }
             flash.snapTo(0.8f)
             flash.animateTo(0f, tween(350))
         }
