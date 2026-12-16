@@ -7,6 +7,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,9 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -250,8 +250,10 @@ fun ScanTabRoute(
     }
 
     ScanTabScreen(
-        status = status,
-        locked = locked || camera.cardInFrame,
+        status = if (camera.hold > 0f && camera.snapped == null) "Hold still…" else status,
+        locked = locked || camera.snapped != null,
+        hold = camera.hold,
+        tip = camera.tip,
         filed = filed,
         quick = quick,
         onQuickChange = onQuickChange,
@@ -330,6 +332,9 @@ fun ScanTabScreen(
     // The shutter button (null = none), and the snap flash + photo drawn over everything.
     onSnap: (() -> Unit)? = null,
     overlay: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {},
+    // Holding still: how far through (0 to 1), and what to change so the card lines up.
+    hold: Float = 0f,
+    tip: String? = null,
 ) {
     Box(Modifier.fillMaxSize().background(ScanDark)) {
         cameraPreview(Modifier.fillMaxSize().onGloballyPositioned { onPreviewPositioned(it.boundsInRoot()) })
@@ -348,22 +353,13 @@ fun ScanTabScreen(
                 val aspect = 63f / 88f
                 val frameWidth = if (maxWidth < maxHeight * aspect) maxWidth else maxHeight * aspect
                 val corner by animateColorAsState(if (locked) ScanGreen else ScanLight, label = "corners")
+                val held by animateFloatAsState(hold, tween(180), label = "hold")
                 Box(
                     Modifier.width(frameWidth).aspectRatio(aspect)
                         .onGloballyPositioned { onGuidePositioned(it.boundsInRoot()) }
-                        .drawBehind {
-                            val len = 24.dp.toPx()
-                            val w = 3.5.dp.toPx()
-                            val s = size
-                            listOf(
-                                Offset(0f, 0f) to Offset(1f, 1f), Offset(s.width, 0f) to Offset(-1f, 1f),
-                                Offset(0f, s.height) to Offset(1f, -1f), Offset(s.width, s.height) to Offset(-1f, -1f),
-                            ).forEach { (p, d) ->
-                                drawLine(corner, p, Offset(p.x + d.x * len, p.y), w, cap = StrokeCap.Round)
-                                drawLine(corner, p, Offset(p.x, p.y + d.y * len), w, cap = StrokeCap.Round)
-                            }
-                        },
+                        .drawBehind { drawScanCorners(corner, if (locked) 0f else held) },
                 )
+                ScanTip(tip, Modifier.align(Alignment.TopCenter))
                 Text(
                     status,
                     color = Color.White,
