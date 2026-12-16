@@ -457,12 +457,12 @@ fun CardScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                BackButton("Back", onBack)
-                // Share as picture: only for cards in your binders.
+            BackButton("Back", onBack)
+            // On the right: Share as picture (only for cards in your binders), then "In your binder".
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 if (where != null) ShareCardButton(onClick = { sharing = true })
+                if (missing?.owned == true) InBinderTag(missing.where)
             }
-            if (missing?.owned == true) InBinderTag(missing.where)
         }
         if (open) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
