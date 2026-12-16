@@ -473,7 +473,10 @@ private fun drawShowcase(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, 
     }
     c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), bg)
     c.watermark(f, ink, W - 4 * U, 7 * U)
-    val cw = 54 * U
+    // With the value tag the card is a little smaller, so the tag fits under the text
+    // and never covers the card (Ril).
+    val value = if (bits.value) info.value else null
+    val cw = if (value != null) 45 * U else 54 * U
     val ch = cw * 88 / 63
     val top = 11 * U
     val rect = RectF((W - cw) / 2, top, (W + cw) / 2, top + ch)
@@ -483,12 +486,15 @@ private fun drawShowcase(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, 
     c.restore()
     var y = rect.bottom + 6 * U + 8 * U * 0.8f
     c.line(info.name, W / 2f, y, textPaint(f.bold, 8 * U, ink, Paint.Align.CENTER), W - 12 * U)
+    // The bottom of the writing so far, for the value tag underneath.
+    var below = y + 2 * U
     val sub = listOfNotNull(
         if (bits.set) listOfNotNull(info.setName, info.number.let { "#$it" }).joinToString(" · ") else null,
     ).joinToString(" · ")
     if (sub.isNotEmpty()) {
         y += 5.4f * U
         c.line(sub, W / 2f, y, textPaint(f.regular, 3.8f * U, ink, Paint.Align.CENTER).apply { alpha = 220 }, W - 12 * U)
+        below = y + 1.2f * U
     }
     val pill = listOfNotNull(
         if (bits.date) dateText(info)?.let { "Added $it" } ?: "In my binder" else null,
@@ -502,9 +508,10 @@ private fun drawShowcase(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, 
         val box = RectF(W / 2f - tw / 2 - 4 * U, pt, W / 2f + tw / 2 + 4 * U, pt + ph)
         c.drawRoundRect(box, ph / 2, ph / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (ink == WHITE) 0x47000000 else 0x33FFFFFF })
         c.line(pill, W / 2f, box.centerY() + 1.35f * U, p, tw)
+        below = box.bottom
     }
-    // The value on its own gold price tag in the top corner, tilted like a shop sticker.
-    if (bits.value) info.value?.let { c.valueTag(f, it, 5 * U, 5 * U, rotate = -6f) }
+    // The value on its own gold price tag under the name and date, tilted a little like a sticker.
+    value?.let { c.valueTag(f, it, W / 2f - tagWidth(f, it, 1f) / 2, below + 3 * U, rotate = -3f) }
 }
 
 /** In the pocket: the card lifted out of its pocket on a binder page, with a calendar-style "Added" stamp. */
@@ -565,8 +572,10 @@ private fun drawPocket(c: Canvas, f: Fonts, info: ShareInfo, bits: ShareBits, ar
         c.drawText(dateText(info, "d") ?: "", mid, box.top + 10 * U, textPaint(f.bold, 6.4f * U, DARK_INK, Paint.Align.CENTER))
         c.drawText((dateText(info, "MMM yyyy") ?: "").uppercase(Locale.UK), mid, box.top + 13.3f * U, textPaint(f.bold, 2.8f * U, DARK_INK, Paint.Align.CENTER))
     }
-    // The same gold price tag, stuck on the page beside the card.
-    if (bits.value) info.value?.let { c.valueTag(f, it, 9 * U, 12 * U, rotate = -6f) }
+    // The same gold price tag, at the bottom of the page under the card (never on top of it).
+    if (bits.value) info.value?.let {
+        c.valueTag(f, it, mine.centerX() - tagWidth(f, it, 1f) / 2, page.bottom - pad - tagHeight(1f) - 1 * U, rotate = -3f)
+    }
 }
 
 /** Collector label: the card in a clear case like a graded card, with a label in the binder's colour on top. */
