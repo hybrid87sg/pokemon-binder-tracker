@@ -44,6 +44,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -130,6 +131,9 @@ fun ScanTabRoute(
     var locked by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<ScanFiling.Filed?>(null) }
+    // Photos in a row that couldn't be read; after SCAN_TRIES the help box opens (Ril, 2026-12-17).
+    var misses by remember { mutableIntStateOf(0) }
+    var trouble by remember { mutableStateOf(false) }
 
     val currentOptions by rememberUpdatedState(options)
     val currentQuick by rememberUpdatedState(quick)
@@ -183,19 +187,19 @@ fun ScanTabRoute(
     // The ball (see CardCamera.snap): when it's tapped, one photo is taken and
     // read, so the card doesn't need holding still. Same as pocket scanning.
     LaunchedEffect(Unit) {
-        var misses = 0
         // A card found by its number alone (name unreadable) must be found the same way on a second photo.
         var numberOnlyId: String? = null
 
         fun missed() {
             misses++
             locked = false
-            status = if (misses >= 3) "Can't read this card. Move closer, or tilt it away from the light." else "Couldn't read it. Line it up and tap again."
+            status = "Couldn't read it. Line it up and tap again."
+            if (misses >= SCAN_TRIES) trouble = true
         }
 
         while (true) {
-            // Wait while the binder choice is open or a card is being filed.
-            snapshotFlow { sheet == null && !working }.first { it }
+            // Wait while the binder choice or the help box is open, or a card is being filed.
+            snapshotFlow { sheet == null && !working && !trouble }.first { it }
             val shot = camera.snap()
             // A card was chosen from the list (or a sheet opened) while waiting: start again.
             if (sheet != null || working) continue
@@ -302,6 +306,23 @@ fun ScanTabRoute(
             },
         )
         null -> Unit
+    }
+
+    // After SCAN_TRIES failed scans in a row: tips, and "add this card manually instead?".
+    if (trouble) {
+        fun reset() {
+            misses = 0
+            trouble = false
+            locked = false
+            status = IDLE
+        }
+        ScanTroubleSheet(
+            onManual = {
+                reset()
+                onChooseFromList(null)
+            },
+            onKeepScanning = ::reset,
+        )
     }
 }
 
