@@ -764,7 +764,7 @@ private fun CatchRow() {
         Column(Modifier.padding(horizontal = 6.dp)) {
             Text("Catch animation", style = MaterialTheme.typography.titleMedium, color = AppColors.Ink)
             Text(
-                "A Poké Ball catches each card you scan into a binder. Short suits scanning a pile in a row.",
+                "A Poké Ball catches each card you put in a binder. Short suits scanning a pile in a row.",
                 style = MaterialTheme.typography.bodySmall, color = AppColors.Muted,
             )
         }
