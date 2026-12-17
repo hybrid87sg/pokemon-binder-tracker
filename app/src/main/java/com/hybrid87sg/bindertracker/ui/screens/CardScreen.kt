@@ -582,7 +582,7 @@ private fun CardInfo(
                 Text("Illustrated by $it", style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
             }
         }
-        missing?.let { MissingBox(it, onPutIn, onScanInto) }
+        missing?.let { MissingBox(it, card, onPutIn, onScanInto) }
         pokedex()
 
 
@@ -636,17 +636,20 @@ private fun InBinderTag(where: String?) {
 
 /** Opened from Missing cards: is it in the binder, and if not, where it goes. */
 @Composable
-private fun MissingBox(status: MissingStatus, onPutIn: (Checklist.Spot) -> Unit, onScanInto: (Checklist.Spot) -> Unit) {
+private fun MissingBox(status: MissingStatus, card: Card, onPutIn: (Checklist.Spot) -> Unit, onScanInto: (Checklist.Spot) -> Unit) {
     val shape = RoundedCornerShape(28.dp)
     val box = Modifier.fillMaxWidth().clip(shape).background(AppColors.Tonal).padding(16.dp)
     val spot = status.spot
     when {
         // A card you have shows where it is at the top right instead (InBinderTag).
         status.owned -> Unit
-        spot == null -> Text(
-            "Not in your binder yet. Every pocket is full, so add a page first, then come back to put it in.",
-            style = MaterialTheme.typography.bodyMedium, color = AppColors.Ink, modifier = box,
-        )
+        spot == null -> Column(box, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "Not in your binder yet. Every pocket is full, so add a page first, then come back to put it in.",
+                style = MaterialTheme.typography.bodyMedium, color = AppColors.Ink,
+            )
+            FindOnShopeeButton(card)
+        }
         else -> Column(box, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MiniPage(status.columns, status.rows, spot.position)
@@ -664,6 +667,8 @@ private fun MissingBox(status: MissingStatus, onPutIn: (Checklist.Spot) -> Unit,
             if (status.canEdit) {
                 PrimaryButton(text = "Scan it in", onClick = { onScanInto(spot) }, icon = com.hybrid87sg.bindertracker.R.drawable.ic_camera)
             }
+            // Opens a Shopee Singapore search for this card (what's for sale right now).
+            FindOnShopeeButton(card)
         }
     }
 }

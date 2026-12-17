@@ -158,6 +158,7 @@ fun MissingCardsScreen(
     var chosenByRarity by rememberSaveable { mutableStateOf(false) }
     var chosenRarity by rememberSaveable { mutableStateOf<String?>(null) }
     var choosing by rememberSaveable { mutableStateOf(false) }
+    var shopping by rememberSaveable { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
     var confetti by remember { mutableIntStateOf(0) }
     // The card just put in, and the counts from before, to celebrate once it shows up.
@@ -215,6 +216,11 @@ fun MissingCardsScreen(
                         Icon(painterResource(R.drawable.ic_copy), contentDescription = null, tint = AppColors.AccentText, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Copy list", color = AppColors.AccentText, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = { shopping = true }) {
+                        Icon(painterResource(R.drawable.ic_cart), contentDescription = null, tint = Shopee.Orange, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Shop", color = Shopee.Orange, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -366,6 +372,10 @@ fun MissingCardsScreen(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppColors.Ink).padding(horizontal = 16.dp, vertical = 12.dp),
             )
         }
+    }
+
+    if (shopping) {
+        ShopMissingSheet(entries.filter { !it.owned }.map { it.card }, onDismiss = { shopping = false })
     }
 
     if (choosing) {
