@@ -166,6 +166,7 @@ class MainActivity : ComponentActivity() {
         ThemeSetting.load(this)
         com.hybrid87sg.bindertracker.ui.theme.NameTagSetting.load(this)
         com.hybrid87sg.bindertracker.ui.theme.ScanButtonSetting.load(this)
+        com.hybrid87sg.bindertracker.ui.theme.CatchSetting.load(this)
         AppColourSetting.load(this)
         com.hybrid87sg.bindertracker.ui.theme.PagePatternSetting.load(this)
         val startDark = ThemeSetting.isDark(ThemeSetting.mode, ThemeSetting.phoneIsDark(this))
@@ -184,6 +185,7 @@ class MainActivity : ComponentActivity() {
                     if (showLoading) {
                         com.hybrid87sg.bindertracker.ui.components.PokeBinderLoading(onDone = { showLoading = false })
                     }
+                    CatchLayer()
                 }
             }
         }
@@ -198,6 +200,28 @@ class MainActivity : ComponentActivity() {
         val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
+}
+
+/**
+ * The Poké Ball catch after a scanned card goes in a binder (Ril, 2026-12-17).
+ * Sits above every screen so it plays wherever the scan happened.
+ */
+@Composable
+private fun CatchLayer(vm: AppViewModel = viewModel()) {
+    val caught by vm.caught.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val c = caught ?: return
+    val length = com.hybrid87sg.bindertracker.ui.theme.CatchSetting.length
+    val sound = com.hybrid87sg.bindertracker.ui.theme.CatchSetting.sound
+    if (length == com.hybrid87sg.bindertracker.ui.theme.CatchLength.Off || com.hybrid87sg.bindertracker.ui.components.animationsOff(context)) {
+        // No animation: just the tune (if it's on).
+        LaunchedEffect(c) {
+            if (sound) com.hybrid87sg.bindertracker.ui.components.CatchTune.play(context)
+            vm.catchShown()
+        }
+        return
+    }
+    com.hybrid87sg.bindertracker.ui.components.CatchOverlay(c, length, sound, onDone = vm::catchShown)
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)

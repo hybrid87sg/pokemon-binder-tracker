@@ -201,6 +201,7 @@ fun AccountScreen(
             onOpenCardBack?.let { o -> CardBackRow(o) }
             NameTagsRow()
             ScanButtonRow()
+            CatchRow()
         }
     }
     // Your binders: tap one to change its name, colour, size, cover and page pattern.
@@ -750,6 +751,34 @@ private fun ScanButtonRow() {
             options = styles.map { it.label },
             selected = styles.indexOf(style),
             onSelect = { com.hybrid87sg.bindertracker.ui.theme.ScanButtonSetting.setStyle(context, styles[it]) },
+        )
+    }
+}
+
+/** "Catch animation": the Poké Ball catch and tune after a scanned card goes in a binder. */
+@Composable
+private fun CatchRow() {
+    val context = LocalContext.current
+    val setting = com.hybrid87sg.bindertracker.ui.theme.CatchSetting
+    Column(Modifier.fillMaxWidth().background(AppColors.Group).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = 6.dp)) {
+            Text("Catch animation", style = MaterialTheme.typography.titleMedium, color = AppColors.Ink)
+            Text(
+                "A Poké Ball catches each card you scan into a binder. Short suits scanning a pile in a row.",
+                style = MaterialTheme.typography.bodySmall, color = AppColors.Muted,
+            )
+        }
+        val lengths = com.hybrid87sg.bindertracker.ui.theme.CatchLength.entries
+        com.hybrid87sg.bindertracker.ui.components.ButtonGroup(
+            options = lengths.map { it.label },
+            selected = lengths.indexOf(setting.length),
+            onSelect = { setting.setLength(context, lengths[it]) },
+        )
+        Text("Catch tune", style = MaterialTheme.typography.bodyMedium, color = AppColors.Ink, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+        com.hybrid87sg.bindertracker.ui.components.ButtonGroup(
+            options = listOf("On", "Off"),
+            selected = if (setting.sound) 0 else 1,
+            onSelect = { setting.setSound(context, it == 0) },
         )
     }
 }

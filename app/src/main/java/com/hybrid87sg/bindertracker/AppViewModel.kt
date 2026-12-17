@@ -1049,7 +1049,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             keepOwnPhoto(pageId, position, card.id)
             recordCard(pageId, card)
             setReadingStatus(pageId, "Pocket ${position + 1}: ${card.name} (${card.setName} ${card.number}).")
+            // Every scan that puts a card in a binder ends with the Poké Ball catch.
+            val page = pageDao.getPage(pageId)
+            val binderName = page?.let { binderDao.get(it.binderId)?.name }
+            val where = listOfNotNull(binderName, page?.let { "page ${pageNumber(it)}" }, "pocket ${position + 1}").joinToString(", ")
+            _caught.value = com.hybrid87sg.bindertracker.ui.components.Caught(card, where)
         }
+    }
+
+    // The card the catch animation is showing (see CatchOverlay), or null.
+    private val _caught = MutableStateFlow<com.hybrid87sg.bindertracker.ui.components.Caught?>(null)
+    val caught: StateFlow<com.hybrid87sg.bindertracker.ui.components.Caught?> = _caught
+
+    fun catchShown() {
+        _caught.value = null
     }
 
     /**
