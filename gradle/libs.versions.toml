@@ -31,11 +31,17 @@ roborazzi = "1.79.0"
 androidxTestCore = "1.7.0"
 # Filament: Google's 3D engine for Android (the real 3D binders on the shelf).
 filament = "1.81.0"
+# Lottie: plays motion graphics made as one .json file (the Poké Ball catch).
+lottie = "6.7.1"
+# Konfetti: particle bursts (the stars when the Poké Ball clicks shut).
+konfetti = "2.2.0"
 
 [libraries]
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 filament-android = { module = "com.google.android.filament:filament-android", version.ref = "filament" }
 gltfio-android = { module = "com.google.android.filament:gltfio-android", version.ref = "filament" }
+lottie-compose = { module = "com.airbnb.android:lottie-compose", version.ref = "lottie" }
+konfetti-compose = { module = "nl.dionsegijn:konfetti-compose", version.ref = "konfetti" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
