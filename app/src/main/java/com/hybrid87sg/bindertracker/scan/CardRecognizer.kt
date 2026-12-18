@@ -26,6 +26,7 @@ class CardRecognizer private constructor(private val context: Context) {
 
     private val file = File(context.filesDir, "card-embeddings.bin")
     private val lock = Mutex()
+    private val downloading = Mutex()
     private var index: EmbeddingIndex? = null
     private var embedder: ImageEmbedder? = null
 
@@ -33,11 +34,21 @@ class CardRecognizer private constructor(private val context: Context) {
     val isDownloaded: Boolean get() = file.exists()
 
     /**
+     * True when the list on the phone is over a month old. It's rebuilt on
+     * GitHub every month (and when cards inside the app are added, like the
+     * 30th Classic Collection), so an old one misses the newest cards.
+     */
+    val isOld: Boolean get() = file.exists() && System.currentTimeMillis() - file.lastModified() > REFRESH_AFTER_MS
+
+    /**
      * Downloads the card pictures list if it isn't on the phone yet (or
-     * [force] to get a newer one). Returns false if the download failed.
+     * [force] to get a newer one). Returns false if the download failed; an
+     * older list already on the phone then keeps working.
      */
     suspend fun download(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
-        lock.withLock {
+        // One download at a time, but recognising isn't held up while it runs:
+        // the new list is only swapped in (under [lock]) once it's complete.
+        downloading.withLock {
             if (file.exists() && !force) return@withLock true
             runCatching {
                 val partial = File(context.filesDir, "card-embeddings.bin.part")
@@ -57,7 +68,7 @@ class CardRecognizer private constructor(private val context: Context) {
                 }
                 // Check it reads before swapping it in.
                 partial.inputStream().use { EmbeddingIndex.read(it) }
-                partial.renameTo(file).also { index = null }
+                lock.withLock { partial.renameTo(file).also { index = null } }
             }.getOrDefault(false)
         }
     }
@@ -104,6 +115,7 @@ class CardRecognizer private constructor(private val context: Context) {
     companion object {
         // Must be the same model the GitHub job used (scripts/build_card_embeddings.py).
         private const val MODEL = "card_embedder.tflite"
+        private const val REFRESH_AFTER_MS = 30L * 24 * 60 * 60 * 1000
         private const val LIST_URL =
             "https://github.com/hybrid87sg/pokemon-binder-tracker/releases/download/card-pictures/card-embeddings.bin"
 

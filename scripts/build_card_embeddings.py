@@ -22,6 +22,7 @@ import struct
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import mediapipe as mp
 import numpy as np
@@ -31,6 +32,10 @@ from PIL import Image
 
 API = "https://api.tcgdex.net/v2/en"
 SKIP_SERIES = {"tcgp"}  # Pokémon TCG Pocket (the phone game) isn't physical cards
+# Pictures that come inside the app, named by card id ("30th-c-001.webp"), for cards
+# TCGdex has no picture for (like the 30th Classic Collection). Used when the
+# website has none, so those cards can be recognised too.
+BUNDLED = Path(__file__).resolve().parent.parent / "app/src/main/assets/card-art"
 
 
 def fetch_json(session, url):
@@ -45,20 +50,37 @@ def fetch_json(session, url):
             time.sleep(2 ** attempt)
 
 
+def bundled_pictures():
+    """Card id -> picture file inside the app."""
+    return {f.stem: f for f in BUNDLED.glob("*.webp")} if BUNDLED.is_dir() else {}
+
+
 def card_list(session):
-    """Every card with a picture, skipping TCG Pocket sets."""
+    """Every card with a picture (website or inside the app), skipping TCG Pocket sets.
+    Each is (id, picture address or None, picture file inside the app or None)."""
     skip_sets = set()
     for series in fetch_json(session, f"{API}/series"):
         if series["id"] in SKIP_SERIES:
             details = fetch_json(session, f"{API}/series/{series['id']}")
             skip_sets.update(s["id"] for s in details.get("sets", []))
+    bundled = bundled_pictures()
     cards = []
     for c in fetch_json(session, f"{API}/cards"):
         image = c.get("image")
         set_id = c["id"].rsplit("-", 1)[0]
-        if image and set_id not in skip_sets:
-            cards.append((c["id"], image + "/low.webp"))
+        own = bundled.get(c["id"])
+        if (image or own) and set_id not in skip_sets:
+            cards.append((c["id"], image + "/low.webp" if image else None, own))
     return cards
+
+
+def picture(session, card):
+    """The card's picture: from the website, else the one inside the app."""
+    _, url, own = card
+    found = download(session, url) if url else None
+    if found is None and own is not None:
+        found = Image.open(own).convert("RGB")
+    return found
 
 
 def download(session, url):
@@ -108,14 +130,14 @@ def main():
     cards = card_list(session)
     if args.limit:
         cards = cards[: args.limit]
-    print(f"{len(cards)} cards with pictures", flush=True)
+    print(f"{len(cards)} cards with pictures ({sum(1 for c in cards if c[2])} have one inside the app)", flush=True)
 
     ids, vectors, dim = [], [], 0
     with ThreadPoolExecutor(max_workers=16) as pool:
-        pictures = pool.map(lambda card: download(session, card[1]), cards)
-        for n, ((card_id, _), picture) in enumerate(zip(cards, pictures), start=1):
-            if picture is not None:
-                result = embedder.embed(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(picture))))
+        pictures = pool.map(lambda card: picture(session, card), cards)
+        for n, ((card_id, _, _), found) in enumerate(zip(cards, pictures), start=1):
+            if found is not None:
+                result = embedder.embed(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(found))))
                 vector = result.embeddings[0].embedding
                 dim = len(vector)
                 ids.append(card_id)

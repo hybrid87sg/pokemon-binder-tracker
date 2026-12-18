@@ -1,6 +1,7 @@
 package com.hybrid87sg.bindertracker.scan
 
 import com.hybrid87sg.bindertracker.data.Card
+import com.hybrid87sg.bindertracker.data.ClassicNumbers
 import java.text.Normalizer
 
 /**
@@ -14,7 +15,11 @@ object PocketMatcher {
     fun pick(read: ReadCard, candidates: List<Card>): Card? {
         val number = read.number?.let(::numberKey) ?: return null
         val name = read.name?.let(::simplify)?.takeIf { it.length >= 3 } ?: return null
-        val sameNumber = candidates.filter { numberKey(it.number) == number }
+        // A reprint like 30th Classic Charizard is checked against the number printed on it
+        // (4/102), and comes before the original: Ril collects the Classic cards, and the
+        // two look the same to the camera.
+        val sameNumber = candidates.filter { numberKey(ClassicNumbers.numberOf(it)) == number }
+            .sortedByDescending { ClassicNumbers.isReprint(it.id) }
         // Exact name first ("Pikachu" = "Pikachu"), then a close one
         // (the camera read "Charizard" but the card is "Charizard ex").
         return sameNumber.firstOrNull { simplify(it.name) == name }
