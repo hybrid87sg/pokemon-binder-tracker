@@ -156,6 +156,9 @@ dependencies {
     // Coil: loads card pictures from the internet.
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // The Poké Ball catch: a Lottie motion graphic plus a Konfetti star burst.
+    implementation(libs.lottie.compose)
+    implementation(libs.konfetti.compose)
     // Real 3D binders on the shelf (see ui/three).
     implementation(libs.filament.android)
     implementation(libs.gltfio.android)
