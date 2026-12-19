@@ -45,7 +45,10 @@ class CardIndex(context: Context, private val dao: CardDao) {
     suspend fun search(query: String, seriesId: String = "", setId: String = "", limit: Int = 100): List<Card> {
         val parsed = parseQuery(query) ?: return emptyList()
         return if (parsed.number != null) {
-            dao.searchByNumber(parsed.number, parsed.name, limit = limit, seriesId = seriesId, setId = setId)
+            // Reprints that show this as their old number (Classic Charizard says 4/102) come first.
+            val reprints = ClassicNumbers.idsWithNumber(parsed.number).takeIf { it.isNotEmpty() }?.let { dao.getMany(it) }.orEmpty()
+                .filter { (setId.isEmpty() || it.setId == setId) && (seriesId.isEmpty() || it.seriesId == seriesId) && it.name.contains(parsed.name, ignoreCase = true) }
+            reprints + dao.searchByNumber(parsed.number, parsed.name, limit = limit, seriesId = seriesId, setId = setId)
         } else {
             dao.searchByName(parsed.name, limit = limit, seriesId = seriesId, setId = setId)
         }

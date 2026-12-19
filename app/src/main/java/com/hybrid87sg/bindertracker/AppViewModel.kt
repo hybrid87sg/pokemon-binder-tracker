@@ -21,6 +21,7 @@ import com.hybrid87sg.bindertracker.data.BinderTexture
 import com.hybrid87sg.bindertracker.data.BinderResize
 import com.hybrid87sg.bindertracker.data.BinderSize
 import com.hybrid87sg.bindertracker.data.Card
+import com.hybrid87sg.bindertracker.data.ClassicNumbers
 import com.hybrid87sg.bindertracker.prices.ExchangeRates
 import com.hybrid87sg.bindertracker.prices.SgdRates
 import com.hybrid87sg.bindertracker.data.CardSearch
@@ -43,6 +44,7 @@ import com.hybrid87sg.bindertracker.data.OfflineArtSaver
 import com.hybrid87sg.bindertracker.data.OfflineArtStatus
 import com.hybrid87sg.bindertracker.scan.CardMoves
 import com.hybrid87sg.bindertracker.scan.CardRecognizer
+import com.hybrid87sg.bindertracker.scan.ClassicStamp
 import com.hybrid87sg.bindertracker.scan.LiveCheck
 import com.hybrid87sg.bindertracker.scan.LiveStep
 import com.hybrid87sg.bindertracker.scan.MoveMatcher
@@ -461,6 +463,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (!force && !cardIndex.needsRefresh()) return@launch
             BackgroundDownloads.refreshCardList(getApplication(), force, hasCards = db.cardDao().count() > 0)
         }
+        // The card pictures list (for recognising by picture): a newer one each month,
+        // so new cards (like the 30th Classic Collection) can be recognised too.
+        viewModelScope.launch { if (recognizer.isOld) recognizer.download(force = true) }
     }
 
     /** Card search, with the cards already in your binders listed first. */
@@ -789,10 +794,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      *    ahead; the rest are kept as guesses to pick from.
      */
     private suspend fun recognise(card: ReadCard, picture: Bitmap?): Recognition {
-        card.number?.let { PocketMatcher.pick(card, db.cardDao().allWithNumber(it)) }?.let { return Recognition(it, false, emptyList()) }
-        if (picture == null) return Recognition(null, false, emptyList())
+        val byNumber = card.number?.let { cardsWithNumber(it) }.orEmpty()
+        val picked = PocketMatcher.pick(card, byNumber)
+        // A Classic card and its old original both fit: the Pikachu logo decides.
+        val twin = picked?.let { ClassicNumbers.twin(it, byNumber) }
+        if (picked != null && twin == null) return Recognition(picked, false, emptyList())
+        if (picture == null) return Recognition(null, false, twin?.toList().orEmpty())
         // Find the card's corners and flatten it, so it lines up with official pictures.
         val flat = DetailMatcher.straighten(picture) ?: picture
+        if (twin != null) {
+            val found = classicOrOld(twin, flat)
+            return Recognition(found, found != null, twin.toList())
+        }
         val (index, numbers) = recognizer.describe(flat) ?: return Recognition(null, false, emptyList())
         // 2. Shortlist about 20 look-alikes with the AI picture model: among
         //    cards with the name that was read if there is one, else all cards.
@@ -804,13 +817,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val byDetails = DetailMatcher.pickByDetails(flat, shortlist.mapNotNull { c -> c.imageUrl?.let { c.id to it } })
         if (byDetails.isNotEmpty() && byDetails.first().matches > 0) {
             val byId = shortlist.associateBy { it.id }
-            val chosen = DetailMatcher.confident(byDetails)?.let(byId::get)
-            return Recognition(chosen, chosen != null, byDetails.take(5).mapNotNull { byId[it.cardId] })
+            val confident = DetailMatcher.confident(byDetails)?.let(byId::get)
+            val twinOf = confident?.let { ClassicNumbers.twin(it, sameName) }
+            val chosen = if (twinOf != null) classicOrOld(twinOf, flat) else confident
+            return Recognition(chosen, chosen != null, twinOf?.toList() ?: byDetails.take(5).mapNotNull { byId[it.cardId] })
         }
         // Detail matching couldn't run (no internet?): fall back to the picture model alone.
         if (ranked.isNotEmpty()) {
-            val chosen = GuessPicker.chooseAmongSameName(ranked)?.let { id -> shortlist.firstOrNull { it.id == id } }
-            return Recognition(chosen, chosen != null, shortlist.take(5))
+            val guess = GuessPicker.chooseAmongSameName(ranked)?.let { id -> shortlist.firstOrNull { it.id == id } }
+            val twinOf = guess?.let { ClassicNumbers.twin(it, sameName) }
+            val chosen = if (twinOf != null) classicOrOld(twinOf, flat) else guess
+            return Recognition(chosen, chosen != null, twinOf?.toList() ?: shortlist.take(5))
         }
         val guesses = shortlist.take(5)
         val scored = index.rank(numbers, guesses.map { it.id }).mapNotNull { g -> guesses.firstOrNull { it.id == g.cardId }?.let { g to it } }
@@ -954,6 +971,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      *    ("MGardevoirEX" finds the cards with "Gardevoir" in the name),
      * 3. the real card names that are one letter off ("Charlzard").
      */
+    /**
+     * Every card with this number, plus reprints that show it as their old
+     * number (30th Classic Charizard says 4/102, see [ClassicNumbers]).
+     */
+    private suspend fun cardsWithNumber(number: String): List<Card> {
+        val dao = db.cardDao()
+        val reprints = ClassicNumbers.idsWithNumber(number)
+        return dao.allWithNumber(number) + if (reprints.isEmpty()) emptyList() else dao.getMany(reprints)
+    }
+
     private suspend fun cardsNamed(readName: String): List<Card> {
         val dao = db.cardDao()
         PocketMatcher.sameName(readName, dao.searchByName(readName, limit = 400)).takeIf { it.isNotEmpty() }?.let { return it }
@@ -989,10 +1016,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 1. Card number, with the set size after the slash ("025/198") to pick the set.
         var numberFound = false
         read.number?.let { number ->
-            val withNumber = dao.allWithNumber(number)
+            val withNumber = cardsWithNumber(number)
             numberFound = withNumber.isNotEmpty()
-            val inSet = read.setTotal?.let { total -> withNumber.filter { it.setOfficial == total } }.orEmpty()
-            PocketMatcher.pick(read, inSet.ifEmpty { withNumber })?.let { return LiveCheck.Sure(it, LiveStep.Number) }
+            val inSet = read.setTotal?.let { total -> withNumber.filter { ClassicNumbers.totalOf(it) == total } }.orEmpty()
+            val pool = inSet.ifEmpty { withNumber }
+            PocketMatcher.pick(read, pool)?.let { card ->
+                // A Classic card and its old original both fit: the artwork step looks for
+                // the Pikachu logo to tell them apart.
+                ClassicNumbers.twin(card, pool)?.let { (reprint, original) ->
+                    return LiveCheck.Unsure(read.name ?: card.name, listOf(reprint, original), 2, false, true)
+                }
+                return LiveCheck.Sure(card, LiveStep.Number)
+            }
             // The name wasn't readable but only one set has this number and size.
             if (read.name == null && inSet.size == 1) return LiveCheck.Sure(inSet.first(), LiveStep.Number)
         }
@@ -1002,7 +1037,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (named.isEmpty()) return LiveCheck.Unsure(name, emptyList(), 0, false, numberFound)
         if (named.size == 1) return LiveCheck.Sure(named.first(), LiveStep.Name, 1)
         // If the set size was read, cards from sets of that size come first.
-        val sameName = read.setTotal?.let { total -> named.filter { it.setOfficial == total } }?.ifEmpty { null } ?: named
+        val sameName = read.setTotal?.let { total -> named.filter { ClassicNumbers.totalOf(it) == total } }?.ifEmpty { null } ?: named
         if (sameName.size == 1) return LiveCheck.Sure(sameName.first(), LiveStep.Name, named.size)
         // 3. The moves: tell apart cards with the same name.
         if (sameName.size <= MAX_MOVE_LOOKUPS) {
@@ -1023,6 +1058,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun liveArtwork(read: ReadCard, picture: Bitmap, shortlist: List<Card>): Card? = withContext(Dispatchers.Default) { liveArtworkHere(read, picture, shortlist) }
 
     private suspend fun liveArtworkHere(read: ReadCard, picture: Bitmap, shortlist: List<Card>): Card? = runCatching {
+        // Just a Classic card and its old original left: the Pikachu logo decides.
+        ClassicNumbers.pairIn(shortlist)?.takeIf { shortlist.size == 2 }?.let { pair ->
+            val flat = DetailMatcher.straighten(picture) ?: picture
+            return@runCatching classicOrOld(pair, flat)
+        }
         if (!recognizer.isDownloaded) recognizer.download()
         if (shortlist.isEmpty()) {
             val found = recognise(read, picture)
@@ -1037,8 +1077,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         } else shortlist
         val byDetails = DetailMatcher.pickByDetails(flat, candidates.mapNotNull { c -> c.imageUrl?.let { c.id to it } })
-        DetailMatcher.confident(byDetails)?.let { id -> candidates.firstOrNull { it.id == id } }
+        val chosen = DetailMatcher.confident(byDetails)?.let { id -> candidates.firstOrNull { it.id == id } }
+        val twinOf = chosen?.let { ClassicNumbers.twin(it, shortlist) }
+        if (twinOf != null) classicOrOld(twinOf, flat) else chosen
     }.getOrNull()
+
+    /**
+     * A 30th Classic card or the old card it copies ([pair] = reprint, original)?
+     * Only the Pikachu "30" logo tells them apart (Ril, 2026-12-19), so the
+     * straightened [card] is checked for it. Logo found: the Classic card.
+     * Otherwise null, and the person picks from both: in tests an old card
+     * never looked like it had the logo, but a blurry Classic card sometimes
+     * hid it, so "no logo" isn't sure enough to file the old card.
+     */
+    private fun classicOrOld(pair: Pair<Card, Card>, card: Bitmap): Card? {
+        val score = ClassicStamp.score(getApplication(), card) ?: return null
+        return if (score >= ClassicStamp.FOUND) pair.first else null
+    }
 
     /** Live scanning found the card: put it in the pocket. */
     fun livePlace(pageId: String, position: Int, card: Card, picture: Bitmap?) {

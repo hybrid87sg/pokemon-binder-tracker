@@ -98,7 +98,11 @@ object SearchSql {
                 parts += "name LIKE '%' || ? || '%'"; args.add(query.name)
             }
             if (query.number != null) {
-                parts += "(localId = ? OR ltrim(localId, '0') = ltrim(?, '0'))"; args.add(query.number); args.add(query.number)
+                // Also reprints that show it as their old number (Classic Charizard says 4/102).
+                val reprints = ClassicNumbers.idsWithNumber(query.number)
+                val alsoIds = if (reprints.isEmpty()) "" else " OR id IN (${reprints.joinToString(",") { "?" }})"
+                parts += "(localId = ? OR ltrim(localId, '0') = ltrim(?, '0')$alsoIds)"; args.add(query.number); args.add(query.number)
+                args.addAll(reprints)
             }
         }
         val q = filter.quick

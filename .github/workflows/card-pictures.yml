@@ -12,6 +12,7 @@ on:
       - scripts/build_card_embeddings.py
       - .github/workflows/card-pictures.yml
       - app/src/main/assets/card_embedder.tflite
+      - app/src/main/assets/card-art/**
   schedule:
     - cron: "0 3 1 * *"
   workflow_dispatch:
