@@ -39,7 +39,7 @@ class ClassicNumbersTest {
     }
 
     @Test
-    fun scanningFourOf102PicksTheClassicCharizard() {
+    fun scanningFourOf102PutsTheClassicCharizardFirst() {
         val read = ReadCard(0, "Charizard", "4", 102, "Charizard\n4/102")
         assertEquals("30th-c-001", PocketMatcher.pick(read, listOf(baseCharizard, otherFour, classicCharizard))?.id)
         // Without the Classic card in the list, the original is still found.
@@ -49,11 +49,15 @@ class ClassicNumbersTest {
     }
 
     @Test
-    fun artworkMatchOfTheOriginalBecomesTheClassicCard() {
-        assertEquals("30th-c-001", ClassicNumbers.preferReprint(baseCharizard, listOf(baseCharizard, classicCharizard)).id)
-        // A different Charizard (Legendary Collection 3/110) isn't the Classic one's original.
+    fun classicCardAndItsOriginalArePairedUp() {
+        val pair = classicCharizard to baseCharizard
+        assertEquals(pair, ClassicNumbers.twin(baseCharizard, listOf(baseCharizard, otherFour, classicCharizard)))
+        assertEquals(pair, ClassicNumbers.twin(classicCharizard, listOf(baseCharizard, classicCharizard)))
+        assertEquals(pair, ClassicNumbers.pairIn(listOf(otherFour, baseCharizard, classicCharizard)))
+        // A different Charizard (Legendary Collection 3/110) isn't the one the Classic card copies.
         val lc = card("lc-3", "3", "Charizard", 110)
-        assertEquals("lc-3", ClassicNumbers.preferReprint(lc, listOf(lc, classicCharizard)).id)
-        assertEquals("base1-4", ClassicNumbers.preferReprint(baseCharizard, listOf(baseCharizard)).id)
+        assertNull(ClassicNumbers.twin(lc, listOf(lc, classicCharizard)))
+        assertNull(ClassicNumbers.twin(baseCharizard, listOf(baseCharizard)))
+        assertNull(ClassicNumbers.pairIn(listOf(lc, otherFour)))
     }
 }

@@ -74,17 +74,25 @@ object ClassicNumbers {
     fun totalOf(card: Card): Int = printed[card.id]?.total ?: card.setOfficial
 
     /**
-     * [card] is an original (Base Set Charizard 4/102) and a reprint of it that shows the
-     * same number and name is among [candidates]: the reprint instead. The camera can't tell
-     * them apart (same picture and number; only the gold border differs), and Ril collects
-     * the Classic cards. Otherwise [card] itself.
+     * [card] and its look-alike among [candidates]: a Classic reprint and the
+     * old card it copies (same name, and the reprint prints the old card's
+     * number and set size). Returned as (reprint, original), or null if
+     * [card] has no look-alike there. The camera then has to look for the
+     * Pikachu "30" logo to tell them apart (see scan/ClassicStamp).
      */
-    fun preferReprint(card: Card, candidates: List<Card>): Card {
-        if (isReprint(card.id)) return card
-        val number = key(card.number)
-        return candidates.firstOrNull { c ->
-            printed[c.id]?.let { p -> key(p.number) == number && p.total == card.setOfficial } == true &&
-                c.name.equals(card.name, ignoreCase = true)
-        } ?: card
+    fun twin(card: Card, candidates: List<Card>): Pair<Card, Card>? {
+        fun same(reprint: Card, original: Card): Boolean {
+            val p = printed[reprint.id] ?: return false
+            return !isReprint(original.id) && key(original.number) == key(p.number) &&
+                original.setOfficial == p.total && original.name.equals(reprint.name, ignoreCase = true)
+        }
+        return if (isReprint(card.id)) {
+            candidates.firstOrNull { same(card, it) }?.let { card to it }
+        } else {
+            candidates.firstOrNull { same(it, card) }?.let { it to card }
+        }
     }
+
+    /** The first look-alike pair in [cards] (see [twin]), or null. */
+    fun pairIn(cards: List<Card>): Pair<Card, Card>? = cards.firstNotNullOfOrNull { twin(it, cards) }
 }

@@ -16,8 +16,8 @@ object PocketMatcher {
         val number = read.number?.let(::numberKey) ?: return null
         val name = read.name?.let(::simplify)?.takeIf { it.length >= 3 } ?: return null
         // A reprint like 30th Classic Charizard is checked against the number printed on it
-        // (4/102), and comes before the original: Ril collects the Classic cards, and the
-        // two look the same to the camera.
+        // (4/102). It comes first; the app then looks for its Pikachu logo (ClassicStamp)
+        // to tell it from the old card.
         val sameNumber = candidates.filter { numberKey(ClassicNumbers.numberOf(it)) == number }
             .sortedByDescending { ClassicNumbers.isReprint(it.id) }
         // Exact name first ("Pikachu" = "Pikachu"), then a close one

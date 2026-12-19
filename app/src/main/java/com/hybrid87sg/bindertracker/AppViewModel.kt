@@ -44,6 +44,7 @@ import com.hybrid87sg.bindertracker.data.OfflineArtSaver
 import com.hybrid87sg.bindertracker.data.OfflineArtStatus
 import com.hybrid87sg.bindertracker.scan.CardMoves
 import com.hybrid87sg.bindertracker.scan.CardRecognizer
+import com.hybrid87sg.bindertracker.scan.ClassicStamp
 import com.hybrid87sg.bindertracker.scan.LiveCheck
 import com.hybrid87sg.bindertracker.scan.LiveStep
 import com.hybrid87sg.bindertracker.scan.MoveMatcher
@@ -793,10 +794,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      *    ahead; the rest are kept as guesses to pick from.
      */
     private suspend fun recognise(card: ReadCard, picture: Bitmap?): Recognition {
-        card.number?.let { PocketMatcher.pick(card, cardsWithNumber(it)) }?.let { return Recognition(it, false, emptyList()) }
-        if (picture == null) return Recognition(null, false, emptyList())
+        val byNumber = card.number?.let { cardsWithNumber(it) }.orEmpty()
+        val picked = PocketMatcher.pick(card, byNumber)
+        // A Classic card and its old original both fit: the Pikachu logo decides.
+        val twin = picked?.let { ClassicNumbers.twin(it, byNumber) }
+        if (picked != null && twin == null) return Recognition(picked, false, emptyList())
+        if (picture == null) return Recognition(null, false, twin?.toList().orEmpty())
         // Find the card's corners and flatten it, so it lines up with official pictures.
         val flat = DetailMatcher.straighten(picture) ?: picture
+        if (twin != null) {
+            val found = classicOrOld(twin, flat)
+            return Recognition(found, found != null, twin.toList())
+        }
         val (index, numbers) = recognizer.describe(flat) ?: return Recognition(null, false, emptyList())
         // 2. Shortlist about 20 look-alikes with the AI picture model: among
         //    cards with the name that was read if there is one, else all cards.
@@ -808,14 +817,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val byDetails = DetailMatcher.pickByDetails(flat, shortlist.mapNotNull { c -> c.imageUrl?.let { c.id to it } })
         if (byDetails.isNotEmpty() && byDetails.first().matches > 0) {
             val byId = shortlist.associateBy { it.id }
-            val chosen = DetailMatcher.confident(byDetails)?.let(byId::get)?.let { ClassicNumbers.preferReprint(it, sameName) }
-            return Recognition(chosen, chosen != null, byDetails.take(5).mapNotNull { byId[it.cardId] })
+            val confident = DetailMatcher.confident(byDetails)?.let(byId::get)
+            val twinOf = confident?.let { ClassicNumbers.twin(it, sameName) }
+            val chosen = if (twinOf != null) classicOrOld(twinOf, flat) else confident
+            return Recognition(chosen, chosen != null, twinOf?.toList() ?: byDetails.take(5).mapNotNull { byId[it.cardId] })
         }
         // Detail matching couldn't run (no internet?): fall back to the picture model alone.
         if (ranked.isNotEmpty()) {
-            val chosen = GuessPicker.chooseAmongSameName(ranked)?.let { id -> shortlist.firstOrNull { it.id == id } }
-                ?.let { ClassicNumbers.preferReprint(it, sameName) }
-            return Recognition(chosen, chosen != null, shortlist.take(5))
+            val guess = GuessPicker.chooseAmongSameName(ranked)?.let { id -> shortlist.firstOrNull { it.id == id } }
+            val twinOf = guess?.let { ClassicNumbers.twin(it, sameName) }
+            val chosen = if (twinOf != null) classicOrOld(twinOf, flat) else guess
+            return Recognition(chosen, chosen != null, twinOf?.toList() ?: shortlist.take(5))
         }
         val guesses = shortlist.take(5)
         val scored = index.rank(numbers, guesses.map { it.id }).mapNotNull { g -> guesses.firstOrNull { it.id == g.cardId }?.let { g to it } }
@@ -1007,7 +1019,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val withNumber = cardsWithNumber(number)
             numberFound = withNumber.isNotEmpty()
             val inSet = read.setTotal?.let { total -> withNumber.filter { ClassicNumbers.totalOf(it) == total } }.orEmpty()
-            PocketMatcher.pick(read, inSet.ifEmpty { withNumber })?.let { return LiveCheck.Sure(it, LiveStep.Number) }
+            val pool = inSet.ifEmpty { withNumber }
+            PocketMatcher.pick(read, pool)?.let { card ->
+                // A Classic card and its old original both fit: the artwork step looks for
+                // the Pikachu logo to tell them apart.
+                ClassicNumbers.twin(card, pool)?.let { (reprint, original) ->
+                    return LiveCheck.Unsure(read.name ?: card.name, listOf(reprint, original), 2, false, true)
+                }
+                return LiveCheck.Sure(card, LiveStep.Number)
+            }
             // The name wasn't readable but only one set has this number and size.
             if (read.name == null && inSet.size == 1) return LiveCheck.Sure(inSet.first(), LiveStep.Number)
         }
@@ -1038,6 +1058,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun liveArtwork(read: ReadCard, picture: Bitmap, shortlist: List<Card>): Card? = withContext(Dispatchers.Default) { liveArtworkHere(read, picture, shortlist) }
 
     private suspend fun liveArtworkHere(read: ReadCard, picture: Bitmap, shortlist: List<Card>): Card? = runCatching {
+        // Just a Classic card and its old original left: the Pikachu logo decides.
+        ClassicNumbers.pairIn(shortlist)?.takeIf { shortlist.size == 2 }?.let { pair ->
+            val flat = DetailMatcher.straighten(picture) ?: picture
+            return@runCatching classicOrOld(pair, flat)
+        }
         if (!recognizer.isDownloaded) recognizer.download()
         if (shortlist.isEmpty()) {
             val found = recognise(read, picture)
@@ -1052,9 +1077,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         } else shortlist
         val byDetails = DetailMatcher.pickByDetails(flat, candidates.mapNotNull { c -> c.imageUrl?.let { c.id to it } })
-        DetailMatcher.confident(byDetails)?.let { id -> candidates.firstOrNull { it.id == id } }
-            ?.let { ClassicNumbers.preferReprint(it, shortlist) }
+        val chosen = DetailMatcher.confident(byDetails)?.let { id -> candidates.firstOrNull { it.id == id } }
+        val twinOf = chosen?.let { ClassicNumbers.twin(it, shortlist) }
+        if (twinOf != null) classicOrOld(twinOf, flat) else chosen
     }.getOrNull()
+
+    /**
+     * A 30th Classic card or the old card it copies ([pair] = reprint, original)?
+     * Only the Pikachu "30" logo tells them apart (Ril, 2026-12-19), so the
+     * straightened [card] is checked for it. Logo found: the Classic card.
+     * Otherwise null, and the person picks from both: in tests an old card
+     * never looked like it had the logo, but a blurry Classic card sometimes
+     * hid it, so "no logo" isn't sure enough to file the old card.
+     */
+    private fun classicOrOld(pair: Pair<Card, Card>, card: Bitmap): Card? {
+        val score = ClassicStamp.score(getApplication(), card) ?: return null
+        return if (score >= ClassicStamp.FOUND) pair.first else null
+    }
 
     /** Live scanning found the card: put it in the pocket. */
     fun livePlace(pageId: String, position: Int, card: Card, picture: Bitmap?) {
