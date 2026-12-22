@@ -97,4 +97,14 @@ class BinderSectionsTest {
         // One section only: the usual single choice.
         assertEquals(1, ScanFiling.extraTargets(card(1), binder, pockets, emptyList(), sections.take(1), null).size)
     }
+
+    @Test
+    fun duplicateSectionsTakeCopies() {
+        // Ril, 2026-12-22: any name with "duplicate" in it, any capitals.
+        assertEquals(true, SectionInfo.holdsCopies("Duplicates"))
+        assertEquals(true, SectionInfo.holdsCopies("my DUPLICATE pulls"))
+        assertEquals(false, SectionInfo.holdsCopies("Trades"))
+        assertEquals(false, SectionInfo.holdsCopies(""))
+        assertEquals(true, SectionInfo.new("Duplicates", "", 1).forCopies)
+    }
 }

@@ -899,6 +899,11 @@ private fun App(
                                 }
                             },
                         sectionOf = { id -> sections.indexOfFirst { s -> s.pages.any { it.id == id } }.coerceAtLeast(0) },
+                        sections = sections,
+                        binderColorHex = b.colorHex,
+                        onCardsToSection = if (b.canEdit) {
+                            { from, sectionId, name, colorHex, onDone -> vm.cardsToSection(b, from, sectionId, name, colorHex, onDone) }
+                        } else null,
                     )
                     if (showGlossary) {
                         val missing by vm.missingCounts.collectAsStateWithLifecycle()
