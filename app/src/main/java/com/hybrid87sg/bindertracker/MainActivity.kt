@@ -736,6 +736,8 @@ private fun App(
             val siblings by remember(binderId) { binderId?.let { vm.pages(it) } ?: flowOf(emptyList()) }
                 .collectAsStateWithLifecycle(initialValue = emptyList())
             val index = siblings.indexOfFirst { it.id == pageId }
+            // The binder's named sections (just "Main" until you add one).
+            val sections = remember(siblings) { com.hybrid87sg.bindertracker.data.BinderSections.of(siblings) }
             val prevId = siblings.getOrNull(index - 1)?.takeIf { index > 0 }?.id
             val nextId = siblings.getOrNull(index + 1)?.takeIf { index >= 0 }?.id
             // Pockets for this page and its neighbours, kept ready so turning is instant.
@@ -882,6 +884,21 @@ private fun App(
                         onBatchMove = vm::movePockets,
                         onBatchMoveToNewPage = { from, onCreated -> vm.movePocketsToNewPage(b, from, onCreated) },
                         onRestorePockets = vm::restorePockets,
+                        // Look B: the section's name above the page, once the binder has more than one.
+                        sectionBar = sections.takeIf { it.size > 1 }
+                            ?.firstOrNull { sec -> sec.pages.any { it.id == pageId } }
+                            ?.let { cur ->
+                                @Composable {
+                                    com.hybrid87sg.bindertracker.ui.screens.SectionLabel(
+                                        sections = sections,
+                                        current = cur,
+                                        pageInSection = cur.pages.indexOfFirst { it.id == pageId } + 1,
+                                        binderColorHex = b.colorHex,
+                                        onJump = { id -> sections.firstOrNull { it.id == id }?.pages?.firstOrNull()?.let { pageId = it.id } },
+                                    )
+                                }
+                            },
+                        sectionOf = { id -> sections.indexOfFirst { s -> s.pages.any { it.id == id } }.coerceAtLeast(0) },
                     )
                     if (showGlossary) {
                         val missing by vm.missingCounts.collectAsStateWithLifecycle()
@@ -908,6 +925,15 @@ private fun App(
                                 }
                                 vm.deleteEmptyPages(b.id, ids, done)
                             },
+                            onAddPagesTo = { sectionId, count -> vm.addPages(b, count, sectionId) },
+                            sectionActions = com.hybrid87sg.bindertracker.ui.screens.SectionActions(
+                                add = { name, color, count -> vm.addSection(b, name, color, count) },
+                                rename = { id, name, color -> vm.renameSection(b, id, name, color) },
+                                move = { id, by -> vm.moveSection(b, id, by) },
+                                delete = { id, done -> vm.deleteSection(b, id, done) },
+                                missing = { id, on -> vm.setSectionMissing(b, id, on) },
+                                movePage = { pid, sectionId -> vm.movePageToSection(b, pid, sectionId) },
+                            ),
                         )
                     }
                     }

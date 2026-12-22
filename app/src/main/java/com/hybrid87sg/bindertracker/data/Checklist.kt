@@ -77,6 +77,8 @@ object Checklist {
      * #2 shows #3, then #4, and so on. Each missing card shows once only.
      * When none is left after that point, it takes the first missing card
      * not shown yet. Pockets stay blank once every missing card is shown.
+     * Sections with grey missing cards switched off (like "Duplicates") are
+     * skipped altogether, see [BinderPocket.missingHere].
      */
     fun ghosts(entries: List<Entry>, pockets: List<BinderPocket>): Map<Pair<String, Int>, Card> {
         if (entries.none { !it.owned }) return emptyMap()
@@ -89,6 +91,7 @@ object Checklist {
         val out = LinkedHashMap<Pair<String, Int>, Card>()
         for (p in pockets) {
             if (left == 0) break
+            if (!p.missingHere) continue
             val id = p.cardId
             if (id != null) {
                 indexOf[id]?.let { next = it + 1 }
@@ -109,9 +112,13 @@ object Checklist {
      * just before it (by number, same expansion) and the pocket after that one
      * is free, it goes there, so the binder stays in number order. Otherwise
      * the first free pocket. Null when every pocket is full.
+     * Only sections that show grey missing cards are used (not "Duplicates"),
+     * unless no section does.
      */
     fun suggestSpot(card: Card, entries: List<Entry>, pockets: List<BinderPocket>): Spot? {
         if (pockets.isEmpty()) return null
+        val anyMissingHere = pockets.any { it.missingHere }
+        fun usable(p: BinderPocket) = !anyMissingHere || p.missingHere
         val pageNumbers = pockets.map { it.pageId }.distinct().withIndex().associate { it.value to it.index + 1 }
         fun spot(i: Int, after: Card?) = pockets[i].let { Spot(it.pageId, pageNumbers.getValue(it.pageId), it.position, after) }
 
@@ -127,9 +134,9 @@ object Checklist {
         val before = (index - 1 downTo 0).map { sameSet[it] }.firstOrNull { it.owned }?.card
         if (before != null) {
             val at = pockets.indexOfFirst { it.cardId == before.id }
-            if (at >= 0 && at + 1 < pockets.size && pockets[at + 1].cardId == null) return spot(at + 1, before)
+            if (at >= 0 && at + 1 < pockets.size && pockets[at + 1].cardId == null && usable(pockets[at + 1])) return spot(at + 1, before)
         }
-        val free = pockets.indexOfFirst { it.cardId == null }
+        val free = pockets.indexOfFirst { it.cardId == null && usable(it) }
         return if (free >= 0) spot(free, null) else null
     }
 

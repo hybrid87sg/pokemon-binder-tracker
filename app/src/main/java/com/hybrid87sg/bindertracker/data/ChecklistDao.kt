@@ -13,10 +13,11 @@ interface ChecklistDao {
     /** Every pocket of a binder, page by page, in order (for "which pocket does it go in?"). */
     @Query(
         """
-        SELECT pages.id AS pageId, pages.createdAt AS pageCreatedAt, pockets.position, pockets.cardId
+        SELECT pages.id AS pageId, pages.createdAt AS pageCreatedAt, pockets.position, pockets.cardId,
+          pages.sectionMissing AS missingHere
         FROM pockets INNER JOIN pages ON pages.id = pockets.pageId
         WHERE pages.binderId = :binderId
-        ORDER BY pages.createdAt, pages.id, pockets.position
+        ORDER BY pages.sectionPos, pages.createdAt, pages.id, pockets.position
         """,
     )
     fun observeBinderPockets(binderId: String): Flow<List<BinderPocket>>
@@ -39,11 +40,12 @@ interface ChecklistDao {
     @Query(
         """
         SELECT pockets.cardId AS cardId, binders.name AS binderName,
-          (SELECT COUNT(*) FROM pages p2 WHERE p2.binderId = pages.binderId AND p2.createdAt <= pages.createdAt) AS pageNumber
+          (SELECT COUNT(*) FROM pages p2 WHERE p2.binderId = pages.binderId
+            AND (p2.sectionPos < pages.sectionPos OR (p2.sectionPos = pages.sectionPos AND p2.createdAt <= pages.createdAt))) AS pageNumber
         FROM pockets INNER JOIN pages ON pages.id = pockets.pageId
         INNER JOIN binders ON binders.id = pages.binderId
         WHERE pockets.cardId IS NOT NULL
-        ORDER BY binders.createdAt, pages.createdAt, pockets.position
+        ORDER BY binders.createdAt, pages.sectionPos, pages.createdAt, pockets.position
         """,
     )
     suspend fun cardPlaces(): List<CardPlace>
@@ -97,7 +99,8 @@ interface ChecklistDao {
 }
 
 /** One pocket of a binder: which page, which spot on it, and the card in it (if any). */
-data class BinderPocket(val pageId: String, val pageCreatedAt: Long, val position: Int, val cardId: String?)
+/** [missingHere] = the pocket's section shows grey missing cards (see [Page.sectionMissing]). */
+data class BinderPocket(val pageId: String, val pageCreatedAt: Long, val position: Int, val cardId: String?, val missingHere: Boolean = true)
 
 /** "Card Y is on page 3 of the binder called X." */
 data class CardPlace(val cardId: String, val binderName: String, val pageNumber: Int)

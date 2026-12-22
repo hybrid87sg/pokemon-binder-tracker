@@ -40,7 +40,7 @@ class BinderBackup(
         val binders = binderDao.bindersOf(ownerId).filter { it.isOwner }
         val photos = mutableMapOf<String, File>() // zip name -> photo on the phone
         val data = binders.map { binder ->
-            val pages = pageDao.pagesOf(binder.id).sortedBy { it.createdAt }.map { page ->
+            val pages = pageDao.pagesOf(binder.id).sortedWith(compareBy({ it.sectionPos }, { it.createdAt })).map { page ->
                 val photoFile = page.photoPath?.let(::File)?.takeIf { it.isFile }
                 val photoName = photoFile?.let { BackupFile.photoName(page.id) }
                 if (photoName != null) photos[photoName] = photoFile
@@ -53,6 +53,11 @@ class BinderBackup(
                     guideBottom = page.guideBottom,
                     createdAt = page.createdAt,
                     pockets = binderDao.pocketsOf(page.id).map { BackupFile.PocketData(it.position, it.cardId, it.isEmpty, it.addedAt) },
+                    sectionId = page.sectionId,
+                    sectionName = page.sectionName,
+                    sectionColor = page.sectionColor,
+                    sectionPos = page.sectionPos,
+                    sectionMissing = page.sectionMissing,
                 )
             }
             BackupFile.BinderData(
@@ -150,6 +155,11 @@ class BinderBackup(
                         guideRight = p.guideRight,
                         guideBottom = p.guideBottom,
                         createdAt = p.createdAt,
+                        sectionId = p.sectionId,
+                        sectionName = p.sectionName,
+                        sectionColor = p.sectionColor,
+                        sectionPos = p.sectionPos,
+                        sectionMissing = p.sectionMissing,
                     )
                     // Every pocket the binder size has, filled from the backup where it says so.
                     val saved = p.pockets.associateBy { it.position }

@@ -22,6 +22,7 @@ import com.hybrid87sg.bindertracker.data.CoverPlacement
 import com.google.firebase.firestore.Blob
 import com.hybrid87sg.bindertracker.data.Page
 import com.hybrid87sg.bindertracker.data.Pocket
+import com.hybrid87sg.bindertracker.data.SectionInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -243,9 +244,18 @@ class CloudSync(
                 deleteLocalPage(doc.id)
                 continue
             }
-            if (pageDao.getPage(doc.id) == null) {
+            val section = sectionFrom(doc.get(SECTION))
+            val known = pageDao.getPage(doc.id)
+            if (known == null) {
                 val createdAt = doc.getLong(CREATED_AT) ?: System.currentTimeMillis()
-                pageDao.insertPage(Page(id = doc.id, binderId = binderId, photoPath = null, createdAt = createdAt))
+                val page = Page(id = doc.id, binderId = binderId, photoPath = null, createdAt = createdAt)
+                pageDao.insertPage(section?.let { page.inSection(it) } ?: page)
+            } else {
+                // The page's section or place changed on another phone. (Phones on older
+                // app versions send no section: then this phone keeps what it has.)
+                val createdAt = doc.getLong(CREATED_AT) ?: known.createdAt
+                val updated = (section?.let { known.inSection(it) } ?: known).copy(createdAt = createdAt)
+                if (updated != known) pageDao.updatePage(updated)
             }
             val online = doc.get(POCKETS) as? Map<*, *>
             val onPhone = pageDao.pocketsOf(doc.id).associateBy { it.position }
@@ -391,7 +401,7 @@ class CloudSync(
             writes.add { batch -> batch.set(ref, doc, SetOptions.merge()) }
         }
         for (page in pageDao.pagesOf(b.id)) {
-            val doc = pageDoc(page.createdAt, pageDao.pocketsOf(page.id))
+            val doc = pageDoc(page, pageDao.pocketsOf(page.id))
             writes.add { batch -> batch.set(ref.collection(PAGES).document(page.id), doc) }
         }
         commit(writes)
@@ -454,8 +464,23 @@ class CloudSync(
         val ref = binderRef(binderId)
         val writes = mutableListOf<(WriteBatch) -> Unit>()
         pages.forEach { page ->
-            val doc = pageDoc(page.createdAt, emptyList())
+            val doc = pageDoc(page, emptyList())
             writes.add { batch -> batch.set(ref.collection(PAGES).document(page.id), doc) }
+        }
+        commit(writes)
+    }
+
+    /**
+     * These pages' section (name, colour, place, grey missing cards) or their
+     * order changed: sends just that, so the cards in them are left alone.
+     */
+    fun pagesChanged(binderId: String, pages: List<Page>) {
+        if (user == null || pages.isEmpty()) return
+        val ref = binderRef(binderId)
+        val writes = mutableListOf<(WriteBatch) -> Unit>()
+        pages.forEach { page ->
+            val change = mapOf(CREATED_AT to page.createdAt, SECTION to sectionDoc(page))
+            writes.add { batch -> batch.set(ref.collection(PAGES).document(page.id), change, SetOptions.merge()) }
         }
         commit(writes)
     }
@@ -620,10 +645,29 @@ class CloudSync(
         "texture" to b.texture,
     )
 
-    private fun pageDoc(createdAt: Long, pockets: List<Pocket>): Map<String, Any> = mapOf(
-        CREATED_AT to createdAt,
+    private fun pageDoc(page: Page, pockets: List<Pocket>): Map<String, Any> = mapOf(
+        CREATED_AT to page.createdAt,
+        SECTION to sectionDoc(page),
         POCKETS to pockets.filter { it.cardId != null || it.isEmpty }.associate { it.position.toString() to pocketDoc(it) },
     )
+
+    // The page's section: "i" = id ("" = Main), "n" = name, "k" = tab colour,
+    // "p" = place in the binder, "m" = shows grey missing cards.
+    private fun sectionDoc(page: Page): Map<String, Any> = mapOf(
+        "i" to page.sectionId, "n" to page.sectionName, "k" to page.sectionColor,
+        "p" to page.sectionPos, "m" to page.sectionMissing,
+    )
+
+    private fun sectionFrom(value: Any?): SectionInfo? {
+        val m = value as? Map<*, *> ?: return null
+        return SectionInfo(
+            id = m["i"] as? String ?: SectionInfo.MAIN_ID,
+            name = m["n"] as? String ?: "",
+            colorHex = m["k"] as? String ?: "",
+            position = (m["p"] as? Number)?.toInt() ?: 0,
+            showMissing = m["m"] as? Boolean ?: true,
+        )
+    }
 
     // "c" = which card, "e" = marked as an empty pocket, "a" = when the card went in
     // (milliseconds; 0 = before the app kept dates). Short names keep the data small.
@@ -742,6 +786,7 @@ class CloudSync(
         const val MEMBER_NAMES = "memberNames"
         const val POCKETS = "pockets"
         const val CREATED_AT = "createdAt"
+        const val SECTION = "section"
         const val INVITE_DAYS = 7L
         const val DAY_MS = 24L * 60 * 60 * 1000
         const val NETWORK_TIMEOUT_MS = 15_000L
