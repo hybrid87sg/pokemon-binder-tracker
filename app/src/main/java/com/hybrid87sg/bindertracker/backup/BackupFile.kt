@@ -45,6 +45,12 @@ object BackupFile {
         val guideBottom: Float,
         val createdAt: Long,
         val pockets: List<PocketData>,
+        // The page's section (older backups have none: everything goes in Main).
+        val sectionId: String = "",
+        val sectionName: String = "",
+        val sectionColor: String = "",
+        val sectionPos: Int = 0,
+        val sectionMissing: Boolean = true,
     )
 
     // addedAt: when the card went in (null in backups made before dates were kept).
@@ -96,6 +102,11 @@ object BackupFile {
         .put("guideBottom", guideBottom.toDouble())
         .put("createdAt", createdAt)
         .put("pockets", JSONArray(pockets.map { it.toJson() }))
+        .put("sectionId", sectionId)
+        .put("sectionName", sectionName)
+        .put("sectionColor", sectionColor)
+        .put("sectionPos", sectionPos)
+        .put("sectionMissing", sectionMissing)
 
     private fun PocketData.toJson() = JSONObject()
         .put("position", position)
@@ -136,6 +147,11 @@ object BackupFile {
                     if (p.isNull("addedAt") || !p.has("addedAt")) null else p.optLong("addedAt"),
                 )
             },
+            sectionId = o.optString("sectionId", ""),
+            sectionName = o.optString("sectionName", ""),
+            sectionColor = o.optString("sectionColor", ""),
+            sectionPos = o.optInt("sectionPos", 0),
+            sectionMissing = o.optBoolean("sectionMissing", true),
         )
     }
 

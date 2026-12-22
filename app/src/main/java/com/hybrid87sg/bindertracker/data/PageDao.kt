@@ -14,8 +14,9 @@ interface PageDao {
         """
         SELECT pages.id, pages.binderId, pages.photoPath, pages.createdAt,
           (SELECT COUNT(*) FROM pockets p WHERE p.pageId = pages.id AND p.cardId IS NOT NULL) AS identified,
-          (SELECT COUNT(*) FROM pockets p WHERE p.pageId = pages.id AND p.isEmpty = 1) AS empty
-        FROM pages WHERE binderId = :binderId ORDER BY createdAt
+          (SELECT COUNT(*) FROM pockets p WHERE p.pageId = pages.id AND p.isEmpty = 1) AS empty,
+          pages.sectionId, pages.sectionName, pages.sectionColor, pages.sectionPos, pages.sectionMissing
+        FROM pages WHERE binderId = :binderId ORDER BY sectionPos, createdAt
         """,
     )
     fun observePages(binderId: String): Flow<List<PageSummary>>
@@ -39,8 +40,14 @@ interface PageDao {
     @Query("SELECT * FROM pages WHERE binderId = :binderId")
     suspend fun pagesOf(binderId: String): List<Page>
 
-    @Query("SELECT COUNT(*) FROM pages WHERE binderId = :binderId AND createdAt <= :createdAt")
-    suspend fun pageNumber(binderId: String, createdAt: Long): Int
+    /** A page's number in its binder (1 = first): pages go in section order, then oldest first. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM pages WHERE binderId = :binderId
+          AND (sectionPos < :sectionPos OR (sectionPos = :sectionPos AND createdAt <= :createdAt))
+        """,
+    )
+    suspend fun pageNumber(binderId: String, sectionPos: Int, createdAt: Long): Int
 
     @Query(
         """
@@ -63,10 +70,11 @@ interface PageDao {
         SELECT pockets.pageId, pockets.position, pockets.isEmpty, pockets.cardId,
           cards.name AS cardName, cards.localId AS cardNumber, cards.setName, cards.imageUrl,
           cards.rarity, cards.setId, cards.seriesId,
-          pockets.addedAt, cards.seriesOrder, cards.types, cards.category
+          pockets.addedAt, cards.seriesOrder, cards.types, cards.category,
+          pages.sectionId AS sectionId, pages.sectionMissing AS sectionMissing
         FROM pockets INNER JOIN pages ON pages.id = pockets.pageId
         LEFT JOIN cards ON cards.id = pockets.cardId
-        WHERE pages.binderId = :binderId ORDER BY pages.createdAt, pockets.position
+        WHERE pages.binderId = :binderId ORDER BY pages.sectionPos, pages.createdAt, pockets.position
         """,
     )
     fun observeBinderPockets(binderId: String): Flow<List<PagePocket>>
@@ -79,7 +87,7 @@ interface PageDao {
         """
         SELECT binders.id AS binderId, binders.name AS binderName, binders.colorHex AS colorHex,
           pockets.pageId AS pageId, pages.createdAt AS pageCreatedAt, pockets.position AS position,
-          pockets.addedAt AS addedAt
+          pockets.addedAt AS addedAt, pages.sectionPos AS pageSectionPos
         FROM pockets INNER JOIN pages ON pages.id = pockets.pageId
         INNER JOIN binders ON binders.id = pages.binderId
         WHERE pockets.cardId = :cardId AND binders.ownerId = :ownerId
@@ -206,6 +214,23 @@ interface PageDao {
 
     @Query("SELECT * FROM pages WHERE id = :id")
     suspend fun getPage(id: String): Page?
+
+    // ---- Sections (see [BinderSection]) ----
+
+    /** Renames a section and changes its tab colour, on every one of its pages. */
+    @Query("UPDATE pages SET sectionName = :name, sectionColor = :colorHex WHERE binderId = :binderId AND sectionId = :sectionId")
+    suspend fun renameSection(binderId: String, sectionId: String, name: String, colorHex: String)
+
+    /** Grey missing cards on or off for a section. */
+    @Query("UPDATE pages SET sectionMissing = :on WHERE binderId = :binderId AND sectionId = :sectionId")
+    suspend fun setSectionMissing(binderId: String, sectionId: String, on: Boolean)
+
+    /** Where a section sits in the binder (0 = first). */
+    @Query("UPDATE pages SET sectionPos = :position WHERE binderId = :binderId AND sectionId = :sectionId")
+    suspend fun setSectionPos(binderId: String, sectionId: String, position: Int)
+
+    @androidx.room.Update
+    suspend fun updatePage(page: Page)
 
     @Transaction
     suspend fun deletePage(pageId: String) {

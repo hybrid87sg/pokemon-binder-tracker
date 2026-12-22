@@ -113,6 +113,13 @@ class DatabaseMigrationTest {
         // 7 -> 8: binders made before textures stay Plain.
         assertEquals("", db.binderDao().get("b1")!!.texture)
         assertEquals(com.hybrid87sg.bindertracker.data.BinderTexture.Default, db.binderDao().get("b1")!!.coverTexture)
+        // 8 -> 9: pages made before sections are in Main, which shows grey missing cards.
+        val page = db.pageDao().getPage("p1")!!
+        assertEquals(com.hybrid87sg.bindertracker.data.SectionInfo.MAIN_ID, page.sectionId)
+        assertEquals("Main", page.section.label)
+        assertEquals(0, page.sectionPos)
+        assertEquals(true, page.sectionMissing)
+        assertEquals(1, db.pageDao().pageNumber("b1", page.sectionPos, page.createdAt))
         db.close()
     }
 }

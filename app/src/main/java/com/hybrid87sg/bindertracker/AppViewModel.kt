@@ -34,6 +34,8 @@ import com.hybrid87sg.bindertracker.data.ExpansionCount
 import com.hybrid87sg.bindertracker.data.CardIndex
 import com.hybrid87sg.bindertracker.data.Page
 import com.hybrid87sg.bindertracker.data.PageSummary
+import com.hybrid87sg.bindertracker.data.BinderSections
+import com.hybrid87sg.bindertracker.data.SectionInfo
 import com.hybrid87sg.bindertracker.data.BinderFill
 import com.hybrid87sg.bindertracker.data.Pocket
 import com.hybrid87sg.bindertracker.data.ViewPrefs
@@ -388,7 +390,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             db.withTransaction {
                 val oldCount = binder.pocketsPerPage
                 val newCount = size.pockets
-                val pages = pageDao.pagesOf(binder.id).sortedBy { it.createdAt }
+                val pages = pagesInOrder(binder.id)
                 if (newCount > oldCount) {
                     pages.forEach { page ->
                         pageDao.insertPocketsIfMissing((oldCount until newCount).map { Pocket(page.id, it) })
@@ -401,10 +403,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         pockets.filter { it.position >= newCount && it.cardId != null }.sortedBy { it.position }.map { it.addedAt }
                     }
                     pages.forEach { pageDao.deletePocketsFrom(it.id, newCount) }
-                    // New pages go after the last existing page.
-                    val start = maxOf(System.currentTimeMillis(), (pages.maxOfOrNull { it.createdAt } ?: 0L) + 1)
-                    BinderResize.newPages(moved, newCount).forEachIndexed { i, cards ->
-                        val page = Page(binderId = binder.id, photoPath = null, createdAt = start + i)
+                    // New pages go after the last existing page (in its section).
+                    val extra = BinderResize.newPages(moved, newCount)
+                    val newPages = blankPages(binder.id, pages.lastOrNull(), extra.size)
+                    extra.forEachIndexed { i, cards ->
+                        val page = newPages[i]
                         pageDao.createPage(page, newCount)
                         cards.forEachIndexed { position, cardId ->
                             val addedAt = movedDates.getOrNull(i * newCount + position) ?: Pocket.ADDED_BEFORE_DATES
@@ -594,7 +597,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun cardWhere(cardId: String): com.hybrid87sg.bindertracker.data.CardWhere? = runCatching {
         val uid = user.value?.uid ?: return null
         val spot = pageDao.findCard(cardId, uid) ?: return null
-        com.hybrid87sg.bindertracker.data.CardWhere(spot, pageDao.pageNumber(spot.binderId, spot.pageCreatedAt))
+        com.hybrid87sg.bindertracker.data.CardWhere(spot, pageDao.pageNumber(spot.binderId, spot.pageSectionPos, spot.pageCreatedAt))
     }.getOrNull()
 
     fun pages(binderId: String): Flow<List<PageSummary>> = pageDao.observePages(binderId)
@@ -648,19 +651,128 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pockets(pageId: String): Flow<List<PocketWithCard>> = pageDao.observePockets(pageId)
 
-    suspend fun pageNumber(page: Page): Int = pageDao.pageNumber(page.binderId, page.createdAt)
+    suspend fun pageNumber(page: Page): Int = pageDao.pageNumber(page.binderId, page.sectionPos, page.createdAt)
+
+    /** A binder's pages in binder order: section order, then oldest first. */
+    private suspend fun pagesInOrder(binderId: String): List<Page> =
+        pageDao.pagesOf(binderId).sortedWith(compareBy({ it.sectionPos }, { it.createdAt }))
 
     /**
-     * Adds [count] empty pages to the end of a binder. Each pocket is then
-     * filled by scanning its card on its own (from the pocket's menu).
+     * [count] new empty pages (not saved yet) at the end of [like]'s section
+     * (the binder's Main section when null). A millisecond apart, after every
+     * page already in the binder, so they keep their order.
      */
-    fun addPages(binder: Binder, count: Int) {
+    private suspend fun blankPages(binderId: String, like: Page?, count: Int = 1): List<Page> {
+        val start = maxOf(System.currentTimeMillis(), (pageDao.pagesOf(binderId).maxOfOrNull { it.createdAt } ?: 0L) + 1)
+        return List(count) { i ->
+            val page = Page(binderId = binderId, photoPath = null, createdAt = start + i)
+            like?.let { page.inSection(it.section) } ?: page
+        }
+    }
+
+    /**
+     * Adds [count] empty pages to the end of a section ([sectionId]; null = the
+     * binder's last section). Each pocket is then filled by scanning its card
+     * on its own (from the pocket's menu).
+     */
+    fun addPages(binder: Binder, count: Int, sectionId: String? = null) {
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            // A millisecond apart, so the pages keep their order.
-            val pages = List(count) { i -> Page(binderId = binder.id, photoPath = null, createdAt = now + i) }
+            val ordered = pagesInOrder(binder.id)
+            val like = if (sectionId == null) ordered.lastOrNull() else ordered.lastOrNull { it.sectionId == sectionId }
+            val pages = blankPages(binder.id, like, count)
             pages.forEach { pageDao.createPage(it, binder.pocketsPerPage) }
             cloud.pagesAdded(binder.id, pages)
+        }
+    }
+
+    // ---- Sections inside a binder (see BinderSection) ----
+
+    /** Sends these pages' section details (and order) online, so everyone in the binder sees the same sections. */
+    private suspend fun sendSections(binderId: String) {
+        cloud.pagesChanged(binderId, pageDao.pagesOf(binderId))
+    }
+
+    /** Makes a new section of [pages] empty pages at the end of the binder. */
+    fun addSection(binder: Binder, name: String, colorHex: String, pages: Int) {
+        if (!binder.canEdit || name.isBlank()) return
+        viewModelScope.launch {
+            val existing = pageDao.pagesOf(binder.id)
+            val info = SectionInfo.new(name, colorHex, (existing.maxOfOrNull { it.sectionPos } ?: 0) + 1)
+            val like = Page(binderId = binder.id, photoPath = null).inSection(info)
+            val made = blankPages(binder.id, like, pages.coerceIn(1, 20))
+            made.forEach { pageDao.createPage(it, binder.pocketsPerPage) }
+            cloud.pagesAdded(binder.id, made)
+        }
+    }
+
+    /** Renames a section and changes its tab colour. Cards stay where they are. */
+    fun renameSection(binder: Binder, sectionId: String, name: String, colorHex: String) {
+        if (!binder.canEdit) return
+        viewModelScope.launch {
+            val clean = name.trim().take(SectionInfo.MAX_NAME)
+            // Main can be renamed; a blank name shows "Main" again. Others need a name.
+            if (clean.isEmpty() && sectionId != SectionInfo.MAIN_ID) return@launch
+            pageDao.renameSection(binder.id, sectionId, clean, colorHex)
+            sendSections(binder.id)
+        }
+    }
+
+    /** Grey missing cards in a section's free pockets, on or off. */
+    fun setSectionMissing(binder: Binder, sectionId: String, on: Boolean) {
+        if (!binder.canEdit) return
+        viewModelScope.launch {
+            pageDao.setSectionMissing(binder.id, sectionId, on)
+            sendSections(binder.id)
+        }
+    }
+
+    /**
+     * Moves a section one place up (-1) or down (+1). Its pages go as one
+     * block, and every card stays in its own pocket on its own page.
+     */
+    fun moveSection(binder: Binder, sectionId: String, by: Int) {
+        if (!binder.canEdit) return
+        viewModelScope.launch {
+            val sections = BinderSections.of(pageDao.observePages(binder.id).first())
+            val order = BinderSections.moved(sections, sectionId, by)
+            db.withTransaction { order.forEachIndexed { i, id -> pageDao.setSectionPos(binder.id, id, i) } }
+            sendSections(binder.id)
+        }
+    }
+
+    /**
+     * Moves one whole page, with its cards, to the end of another section.
+     * No card leaves its pocket. A section left with no pages is gone.
+     */
+    fun movePageToSection(binder: Binder, pageId: String, sectionId: String) {
+        if (!binder.canEdit) return
+        viewModelScope.launch {
+            val page = pageDao.getPage(pageId) ?: return@launch
+            val target = pageDao.pagesOf(binder.id).firstOrNull { it.sectionId == sectionId } ?: return@launch
+            val last = pageDao.pagesOf(binder.id).maxOfOrNull { it.createdAt } ?: 0L
+            val moved = page.inSection(target.section).copy(createdAt = maxOf(System.currentTimeMillis(), last + 1))
+            pageDao.updatePage(moved)
+            cloud.pagesChanged(binder.id, listOf(moved))
+        }
+    }
+
+    /**
+     * Deletes a section and its pages, but only if none of its pages has a
+     * card (checked again here, in case one went in meanwhile). Main stays,
+     * and so does a binder's only section. [onDone] gets true if it went.
+     */
+    fun deleteSection(binder: Binder, sectionId: String, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val pages = pageDao.pagesOf(binder.id)
+            val mine = pages.filter { it.sectionId == sectionId }
+            val ok = binder.canEdit && sectionId != SectionInfo.MAIN_ID && mine.isNotEmpty() && mine.size < pages.size &&
+                mine.none { p -> pageDao.pocketsOf(p.id).any { it.cardId != null } }
+            if (ok) mine.forEach { page ->
+                page.photoPath?.let { File(it).delete() }
+                pageDao.deletePage(page.id)
+                cloud.pageDeleted(binder.id, page.id)
+            }
+            onDone(ok)
         }
     }
 
@@ -928,19 +1040,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val list = binders.value
         val targets = mutableListOf<ScanFiling.Target>()
         val places = mutableListOf<ScanFiling.Place>()
+        val extras = mutableListOf<ScanFiling.Target>()
         for (b in list) {
             val pockets = pageDao.observeBinderPockets(b.id).first()
             val setCards = if (card.setId in b.followedSetIds) checklistDao.cardsInSets(b.followedSetIds) else emptyList()
             targets += ScanFiling.target(card, b, pockets, setCards)
             places += ScanFiling.placesOf(card.id, b, pockets)
+            val sections = BinderSections.of(pageDao.observePages(b.id).first()).map { it.info }
+            extras += ScanFiling.extraTargets(card, b, pockets, setCards, sections, scanPrefs.getString("extra_section_${b.id}", null))
         }
-        ScanFiling.Options(card, ScanFiling.order(targets), places)
+        ScanFiling.Options(card, ScanFiling.order(targets), places, ScanFiling.order(extras))
     }
 
     /** Puts a scanned card in the chosen binder's pocket. Null if that binder can't take it. */
     fun scanFile(target: ScanFiling.Target, card: Card, picture: Bitmap?): ScanFiling.Filed? {
         val spot = target.spot ?: return null
         if (!target.binder.canEdit) return null
+        // An extra copy into a section: offer that section first next time.
+        target.section?.let { scanPrefs.edit().putString("extra_section_${target.binder.id}", it.id).apply() }
         livePlace(spot.pageId, spot.position, card, picture)
         val filed = ScanFiling.Filed(card, target.binder, spot.pageId, spot.pageNumber, spot.position, target.wasEmpty)
         scanFiled += filed
@@ -1182,8 +1299,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun moveToNewPage(binder: Binder, pageId: String, position: Int, onCreated: (String) -> Unit) {
         viewModelScope.launch {
-            val last = pageDao.pagesOf(binder.id).maxOfOrNull { it.createdAt } ?: 0L
-            val page = Page(binderId = binder.id, photoPath = null, createdAt = maxOf(System.currentTimeMillis(), last + 1))
+            // The new page goes at the end of the card's own section.
+            val page = blankPages(binder.id, pageDao.getPage(pageId)).single()
             pageDao.createPage(page, binder.pocketsPerPage)
             cloud.pagesAdded(binder.id, listOf(page))
             swapExtras(pageId, position, page.id, 0)
@@ -1219,8 +1336,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun movePocketsToNewPage(binder: Binder, pockets: List<Pair<String, Int>>, onCreated: (String) -> Unit) {
         viewModelScope.launch {
-            val last = pageDao.pagesOf(binder.id).maxOfOrNull { it.createdAt } ?: 0L
-            val page = Page(binderId = binder.id, photoPath = null, createdAt = maxOf(System.currentTimeMillis(), last + 1))
+            // The new page goes at the end of the first card's section.
+            val page = blankPages(binder.id, pockets.firstOrNull()?.let { pageDao.getPage(it.first) }).single()
             pageDao.createPage(page, binder.pocketsPerPage)
             cloud.pagesAdded(binder.id, listOf(page))
             pockets.forEachIndexed { i, (from, position) ->

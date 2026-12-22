@@ -255,6 +255,10 @@ fun PageScreen(
     onRestorePockets: (List<com.hybrid87sg.bindertracker.data.Pocket>) -> Unit = {},
     // A pocket to make glow as the page opens (page ID, position), e.g. "Show me where it is" on the Scan tab.
     glowSpot: Pair<String, Int>? = null,
+    // The section name label above the page (null = the binder has one section).
+    sectionBar: (@Composable () -> Unit)? = null,
+    // Which section a page is in (0 = first), so sorted cards stay grouped by section.
+    sectionOf: (pageId: String) -> Int = { 0 },
 ) {
     val turnState = rememberPageTurnState()
     var selected by remember { mutableStateOf<PocketWithCard?>(null) }
@@ -971,6 +975,7 @@ fun PageScreen(
             )
         }
         // (No "Page 3" heading: the page number shows once, in the navigation at the bottom.)
+        if (!editing && !showResults) sectionBar?.invoke()
         Spacer(Modifier.height(4.dp))
 
         if (showResults) {
@@ -979,7 +984,8 @@ fun PageScreen(
             val matched = if (filter.active) filterItems.filter { filterHits[it.pageId to it.position] == true } else filterItems.filter { it.owned }
             val datesSince = remember(sortPrefs) { sortPrefs.datesSince }
             FilterResults(
-                items = SortLogic.sorted(matched, sort, CardFacts.known),
+                // Sorted inside each section: Main's cards, then Duplicates', and so on.
+                items = SortLogic.sorted(matched, sort, CardFacts.known).sortedBy { sectionOf(it.pageId) },
                 sortLabel = if (sort.active) ({ item -> SortLogic.label(item, sort.by, CardFacts.known[item.cardId], datesSince) }) else null,
                 sorted = sort.active,
                 columns = columns.coerceAtLeast(1),

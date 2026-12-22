@@ -1,5 +1,6 @@
 package com.hybrid87sg.bindertracker.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -22,7 +23,27 @@ data class Page(
     val guideRight: Float = 1f,
     val guideBottom: Float = 1f,
     val createdAt: Long = System.currentTimeMillis(),
-)
+    // Which named section of the binder this page is in (see [BinderSection]).
+    // Every page carries its section's details, so the section travels with the
+    // page online too. "" = the binder's first, built-in section, "Main".
+    @ColumnInfo(defaultValue = "") val sectionId: String = "",
+    // The section's name ("" shows as "Main") and tab colour ("" = the binder's colour).
+    @ColumnInfo(defaultValue = "") val sectionName: String = "",
+    @ColumnInfo(defaultValue = "") val sectionColor: String = "",
+    // Where the section sits in the binder: pages are in section order, then oldest first.
+    @ColumnInfo(defaultValue = "0") val sectionPos: Int = 0,
+    // True = free pockets in this section show the grey missing cards (Main does; a
+    // "Duplicates" section usually doesn't).
+    @ColumnInfo(defaultValue = "1") val sectionMissing: Boolean = true,
+) {
+    /** This page's section, without its pages. */
+    val section: SectionInfo get() = SectionInfo(sectionId, sectionName, sectionColor, sectionPos, sectionMissing)
+
+    /** The same page, moved into [s]. */
+    fun inSection(s: SectionInfo) = copy(
+        sectionId = s.id, sectionName = s.name, sectionColor = s.colorHex, sectionPos = s.position, sectionMissing = s.showMissing,
+    )
+}
 
 /**
  * What one pocket on a page holds. Position counts left to right, top to
@@ -55,7 +76,14 @@ data class PageSummary(
     val createdAt: Long,
     val identified: Int,
     val empty: Int,
-)
+    val sectionId: String = "",
+    val sectionName: String = "",
+    val sectionColor: String = "",
+    val sectionPos: Int = 0,
+    val sectionMissing: Boolean = true,
+) {
+    val section: SectionInfo get() = SectionInfo(sectionId, sectionName, sectionColor, sectionPos, sectionMissing)
+}
 
 /** One pocket joined with its card (if identified), for showing a page. */
 data class PocketWithCard(
@@ -94,6 +122,9 @@ data class PagePocket(
     val seriesOrder: Int? = null,
     val types: String? = null,
     val category: String? = null,
+    // The page's section, and whether it shows grey missing cards (see [Page.sectionMissing]).
+    val sectionId: String = "",
+    val sectionMissing: Boolean = true,
 ) {
     fun withoutPage() = PocketWithCard(
         position, isEmpty, cardId, cardName, cardNumber, setName, imageUrl, rarity, setId, seriesId,
@@ -110,6 +141,7 @@ data class CardSpot(
     val pageCreatedAt: Long,
     val position: Int,
     val addedAt: Long?,
+    val pageSectionPos: Int = 0,
 )
 
 /** [spot] plus its page number in the binder (1 = first page). */

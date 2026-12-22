@@ -22,13 +22,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * 6: + cards.types / category (Search tab filter: Type and Card kind)
  * 7: + pockets.addedAt (binder page Sort by: Date collected)
  * 8: + binders.texture (cover material and strength)
+ * 9: + pages.sectionId / sectionName / sectionColor / sectionPos / sectionMissing (named sections)
  */
 @Database(
     entities = [Binder::class, Card::class, Page::class, Pocket::class],
-    version = 8,
+    version = 9,
     exportSchema = true,
     // 1->2 and 2->3 are worked out by Room from the saved descriptions in app/schemas.
-    // 3->4 up to 7->8 are written by hand below (the version 4 description was never saved).
+    // 3->4 up to 8->9 are written by hand below (the version 4 description was never saved).
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -87,8 +88,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Named sections inside a binder. Every page already made goes in the
+         * binder's first section, "Main" (id ""), which shows grey missing cards,
+         * so nothing looks different until you add a section.
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `pages` ADD COLUMN `sectionId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `pages` ADD COLUMN `sectionName` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `pages` ADD COLUMN `sectionColor` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `pages` ADD COLUMN `sectionPos` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `pages` ADD COLUMN `sectionMissing` INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         /** Every hand-written step, in order (the tests use the same list). */
-        val MIGRATIONS = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+        val MIGRATIONS = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
 
         /** Opens the database once and reuses it everywhere after that. */
         fun get(context: Context): AppDatabase =

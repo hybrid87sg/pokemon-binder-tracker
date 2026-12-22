@@ -527,7 +527,7 @@ private fun ChooseBinderSheet(
                     }
                 }
                 PrimaryButton("Show me where it is", onClick = { onShowWhere(have) })
-                if (o.targets.any { it.usable }) TonalButton("Add it as an extra copy", onClick = onExtraCopy)
+                if (o.extraTargets.any { it.usable }) TonalButton("Add it as an extra copy", onClick = onExtraCopy)
                 TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text("Skip, scan the next card", color = AppColors.AccentText, fontWeight = FontWeight.SemiBold)
                 }
@@ -567,7 +567,9 @@ private fun BinderList(
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            o.targets.forEach { t -> BinderChoice(t, card, isBest = t === best, onClick = { onPick(t) }) }
+            // An extra copy: one choice per section of binders that have sections (e.g. "Duplicates").
+            val choices = if (extraCopy) o.extraTargets else o.targets
+            choices.forEach { t -> BinderChoice(t, card, isBest = !extraCopy && t === best, onClick = { onPick(t) }) }
             TextButton(onClick = onWrongCard, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("Wrong card? Choose from list", color = AppColors.AccentText, fontWeight = FontWeight.SemiBold)
             }
@@ -595,6 +597,7 @@ private fun BinderChoice(t: ScanFiling.Target, card: Card, isBest: Boolean, onCl
     val spot = t.spot
     val detail = when {
         !t.binder.canEdit -> "View only. Ask the owner to make you an Editor."
+        spot == null && t.section != null -> "Full. Add a page to ${t.section.label} first."
         spot == null -> "Full. Add pages to the binder first."
         else -> "Page ${spot.pageNumber}, pocket ${spot.position + 1} · " + when {
             t.collects && spot.after != null -> "after #${spot.after.number} ${spot.after.name}"
@@ -613,8 +616,18 @@ private fun BinderChoice(t: ScanFiling.Target, card: Card, isBest: Boolean, onCl
     ) {
         Spine(t.binder.colorHex)
         Column(Modifier.weight(1f)) {
-            Text(t.binder.name, fontWeight = FontWeight.Bold, color = AppColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                t.section?.let { "${t.binder.name} · ${it.label}" } ?: t.binder.name,
+                fontWeight = FontWeight.Bold, color = AppColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             Text(detail, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+        }
+        if (t.lastUsed) {
+            Text(
+                "Last used",
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.AccentText, maxLines = 1,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(AppColors.Tonal).padding(horizontal = 9.dp, vertical = 4.dp),
+            )
         }
         if (isBest) {
             Text(
