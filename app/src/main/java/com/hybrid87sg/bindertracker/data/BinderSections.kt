@@ -25,10 +25,20 @@ data class SectionInfo(
     /** The name to show: a blank name is "Main". */
     val label: String get() = name.ifBlank { MAIN_NAME }
 
+    /** True for a section for spare copies (see [holdsCopies]). */
+    val forCopies: Boolean get() = holdsCopies(name)
+
     companion object {
         const val MAIN_ID = ""
         const val MAIN_NAME = "Main"
         const val MAX_NAME = 20
+
+        /**
+         * A section whose name has "duplicate" in it (any capitals, e.g. "Duplicates",
+         * "My duplicates") is for spare copies: "Add copy to this section" keeps
+         * the card you held where it is and puts a second copy in (Ril, 2026-12-22).
+         */
+        fun holdsCopies(name: String): Boolean = name.contains("duplicate", ignoreCase = true)
 
         /** A new section: grey missing cards start off (it's for extras, trades, ...). */
         fun new(name: String, colorHex: String, position: Int) =

@@ -230,6 +230,9 @@ internal fun SectionDialog(
     binderColorHex: String,
     isMain: Boolean,
     onDismiss: () -> Unit,
+    // Making a section for cards from the hold menu or batch edit ("Charmander", "3 cards"):
+    // it starts with one page (more if needed) and the cards go in its first pockets.
+    forCards: String? = null,
     onSave: (name: String, colorHex: String, pages: Int) -> Unit,
 ) {
     var name by remember { mutableStateOf(startName) }
@@ -276,7 +279,13 @@ internal fun SectionDialog(
                         )
                     }
                 }
-                if (making) {
+                if (making && forCards != null) {
+                    Text(
+                        if (SectionInfo.holdsCopies(name)) "It starts with one page. A copy of $forCards goes in its first pocket, and the card you held stays where it is."
+                        else "It starts with one page, and $forCards goes in its first pocket.",
+                        style = MaterialTheme.typography.bodySmall, color = AppColors.Muted,
+                    )
+                } else if (making) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Starts with", color = AppColors.Ink, modifier = Modifier.weight(1f))
                         TextButton(onClick = { pages-- }, enabled = pages > 1) { Text("−", fontSize = 22.sp) }
@@ -294,7 +303,16 @@ internal fun SectionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name.trim(), color, pages) }, enabled = ok) { Text(if (making) "Add section" else "Save") }
+            TextButton(onClick = { onSave(name.trim(), color, pages) }, enabled = ok) {
+                Text(
+                    when {
+                        forCards != null && SectionInfo.holdsCopies(name) -> "Make section and add copy"
+                        forCards != null -> "Make section and move"
+                        making -> "Add section"
+                        else -> "Save"
+                    },
+                )
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -353,4 +371,75 @@ internal fun DeleteSectionDialog(section: BinderSection, onDismiss: () -> Unit, 
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Keep") } },
     )
+}
+
+
+/** A section in the "Move to a section" list, and where the card would land in it. */
+internal data class SectionSpot(
+    val info: SectionInfo,
+    // e.g. "First free pocket: page 4, pocket 2" or "Full · a new page is added at the end".
+    val where: String,
+    // The card is in this section already (can't pick it).
+    val here: Boolean = false,
+)
+
+/**
+ * The hold menu's (and batch edit's) "Move to a section" list: each section
+ * with where the card goes, then "New section…". A section for spare copies
+ * ("Duplicates") says "Add copy to this section" instead (see [SectionInfo.holdsCopies]).
+ */
+@Composable
+internal fun SectionMovePicker(
+    title: String,
+    spots: List<SectionSpot>,
+    binderColorHex: String,
+    footnote: String,
+    onBack: () -> Unit,
+    onPick: (sectionId: String) -> Unit,
+    onNewSection: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onBack) { Text("‹ Back") }
+        Text(title, style = MaterialTheme.typography.titleLarge, color = AppColors.Ink)
+        spots.forEach { spot ->
+            val copies = spot.info.forCopies && !spot.here
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppColors.Surface)
+                    .border(1.dp, AppColors.Border, RoundedCornerShape(16.dp))
+                    .then(
+                        if (spot.here) Modifier
+                        else Modifier.clickable(onClickLabel = if (copies) "Add copy to ${spot.info.label}" else "Move to ${spot.info.label}") { onPick(spot.info.id) },
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val alpha = if (spot.here) 0.5f else 1f
+                Box(Modifier.size(12.dp).clip(CircleShape).background(sectionColor(spot.info, binderColorHex).copy(alpha = alpha)))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    if (copies) {
+                        Text("ADD COPY TO THIS SECTION", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = AppColors.AccentText, letterSpacing = 0.5.sp)
+                    }
+                    Text(spot.info.label, fontWeight = FontWeight.Bold, color = AppColors.Ink.copy(alpha = alpha))
+                    Text(if (spot.here) "It's in this section now" else spot.where, fontSize = 12.sp, color = AppColors.Muted)
+                }
+                if (spot.here) {
+                    Text(
+                        "Here", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.AccentText,
+                        modifier = Modifier.clip(CircleShape).background(AppColors.Tonal).padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+        Surface(
+            onClick = onNewSection,
+            shape = RoundedCornerShape(16.dp),
+            color = AppColors.Surface,
+            border = BorderStroke(1.dp, AppColors.Border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("＋ New section…", fontWeight = FontWeight.Bold, color = AppColors.AccentText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
+        }
+        Text(footnote, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+    }
 }

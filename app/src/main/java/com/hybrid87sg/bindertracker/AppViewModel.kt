@@ -1309,6 +1309,71 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Puts the cards in [from] (page ID, position) into a section's first free
+     * "?" pockets, in page order, adding pages at the end of the section when
+     * it runs out. [sectionId] null = first make a new section called [newName].
+     *
+     * A section for spare copies (a name with "duplicate" in it, see
+     * [SectionInfo.holdsCopies]) gets a copy: each card stays in its own pocket
+     * and a second copy of it goes in. Any other section: the cards move.
+     * [onDone] gets where each card went, and whether they were copies.
+     */
+    fun cardsToSection(
+        binder: Binder,
+        from: List<Pair<String, Int>>,
+        sectionId: String?,
+        newName: String = "",
+        newColor: String = "",
+        onDone: (placed: List<Pair<String, Int>>, copies: Boolean) -> Unit,
+    ) {
+        if (!binder.canEdit || from.isEmpty()) return
+        viewModelScope.launch {
+            val cards = from.mapNotNull { (page, position) -> pageDao.getPocket(page, position)?.takeIf { it.cardId != null } }
+            if (cards.isEmpty()) return@launch
+            val ordered = pagesInOrder(binder.id)
+            val pages: List<Page>
+            val info: SectionInfo
+            if (sectionId == null) {
+                val name = newName.trim().take(SectionInfo.MAX_NAME)
+                if (name.isEmpty()) return@launch
+                info = SectionInfo.new(name, newColor, (ordered.maxOfOrNull { it.sectionPos } ?: 0) + 1)
+                pages = emptyList()
+            } else {
+                pages = ordered.filter { it.sectionId == sectionId }
+                info = pages.firstOrNull()?.section ?: return@launch
+            }
+            // Only "?" pockets: never one marked empty (same rule as moving cards).
+            val free = ArrayDeque<Pair<String, Int>>()
+            pages.forEach { page ->
+                pageDao.pocketsOf(page.id).sortedBy { it.position }
+                    .filter { it.cardId == null && !it.isEmpty }
+                    .forEach { free.addLast(page.id to it.position) }
+            }
+            val short = cards.size - free.size
+            if (short > 0) {
+                val perPage = binder.pocketsPerPage.coerceAtLeast(1)
+                val like = pages.lastOrNull() ?: Page(binderId = binder.id, photoPath = null).inSection(info)
+                val made = blankPages(binder.id, like, (short + perPage - 1) / perPage)
+                made.forEach { pageDao.createPage(it, perPage) }
+                cloud.pagesAdded(binder.id, made)
+                made.forEach { page -> repeat(perPage) { free.addLast(page.id to it) } }
+            }
+            val copies = info.forCopies
+            val placed = cards.map { card ->
+                val to = free.removeFirst()
+                if (copies) {
+                    savePocket(Pocket(to.first, to.second, cardId = card.cardId))
+                } else {
+                    swapExtras(card.pageId, card.position, to.first, to.second)
+                    swapAndSync(card.pageId, card.position, to.first, to.second)
+                }
+                to
+            }
+            onDone(placed, copies)
+        }
+    }
+
     // ---- Batch edit on the binder page (Edit: pick several cards at once) ----
 
     /** Marks every one of these pockets (page ID, position) as an empty pocket. */

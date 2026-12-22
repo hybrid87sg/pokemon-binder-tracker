@@ -259,6 +259,13 @@ fun PageScreen(
     sectionBar: (@Composable () -> Unit)? = null,
     // Which section a page is in (0 = first), so sorted cards stay grouped by section.
     sectionOf: (pageId: String) -> Int = { 0 },
+    // The binder's sections and its colour, for "Move to a section" (hold menu and batch edit).
+    sections: List<com.hybrid87sg.bindertracker.data.BinderSection> = emptyList(),
+    binderColorHex: String = "",
+    // Puts cards into a section's first free pockets (sectionId null = a new section
+    // called name), then gives where they went and whether they were copies
+    // (a "Duplicates" section keeps the card where it is and adds a copy). Null = can't.
+    onCardsToSection: ((from: List<PocketRef>, sectionId: String?, name: String, colorHex: String, onDone: (List<PocketRef>, Boolean) -> Unit) -> Unit)? = null,
 ) {
     val turnState = rememberPageTurnState()
     var selected by remember { mutableStateOf<PocketWithCard?>(null) }
@@ -338,6 +345,11 @@ fun PageScreen(
     // Back from the card screen: nothing is lifted any more (the card is simply in its pocket).
     LaunchedEffect(Unit) { CardFlight.lifting = null }
     var moving by remember { mutableStateOf(false) }
+    // "Move to a section": the list of sections is showing (hold menu / batch edit),
+    // and the cards a new section is being made for.
+    var toSection by remember { mutableStateOf(false) }
+    var batchToSection by remember { mutableStateOf(false) }
+    var newSectionFor by remember { mutableStateOf<List<PocketRef>?>(null) }
     var notice by remember { mutableStateOf<Notice?>(null) }
     var flight by remember { mutableStateOf<Flight?>(null) }
     val flightProgress = remember { Animatable(0f) }
@@ -615,6 +627,59 @@ fun PageScreen(
                 "Undo" to { undoBatch() },
             ),
         )
+    }
+
+    // ---- "Move to a section" ----
+    val toSectionCb by rememberUpdatedState(onCardsToSection)
+    val latestSections by rememberUpdatedState(sections)
+
+    // Each section, and where [count] cards would go in it (its first "?" pockets).
+    fun sectionSpots(count: Int, hereSection: String?): List<SectionSpot> = latestSections.map { sec ->
+        val free = sec.pages.flatMap { pg -> pocketsOf(pg.id).filter { it.isFreeSlot() }.sortedBy { it.position }.map { pg.id to it.position } }
+        val first = free.firstOrNull()
+        val where = when {
+            first == null -> "Full · a new page is added at the end of ${sec.label}"
+            count == 1 || free.size >= count -> "First free pocket: page ${ids.indexOf(first.first) + 1}, pocket ${first.second + 1}"
+            else -> "Starts at page ${ids.indexOf(first.first) + 1}, pocket ${first.second + 1} · a new page is added for the rest"
+        }
+        SectionSpot(sec.info, where, here = sec.id == hereSection)
+    }
+
+    // Sends [from] to a section (null = make one called [name]) and says where they went, with Undo.
+    fun cardsToSection(from: List<PocketRef>, sectionId: String?, name: String = "", colorHex: String = "", fromBatch: Boolean) {
+        val cb = toSectionCb ?: return
+        if (from.isEmpty()) return
+        val before = snapshot(from)
+        val names = namesOf(from)
+        val label = sectionId?.let { id -> latestSections.firstOrNull { it.id == id }?.label } ?: name.trim()
+        if (fromBatch) batch.clear()
+        cb(from, sectionId, name, colorHex) done@{ placed, copies ->
+            if (placed.isEmpty()) return@done
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            // Undo puts the cards back and empties the pockets they went into.
+            val undo = before + placed.map { com.hybrid87sg.bindertracker.data.Pocket(it.first, it.second) }
+            val n = placed.size
+            val (dest, slot) = placed.first()
+            val number = ids.indexOf(dest).takeIf { it >= 0 }?.let { "page ${it + 1}, pocket ${slot + 1}" } ?: "a new page"
+            if (fromBatch) {
+                val title = if (copies) "Added $n cop${if (n == 1) "y" else "ies"}" else "Moved $n card${if (n == 1) "" else "s"}"
+                batch.record(BatchStep(title, "$names → $label", undo, moved = !copies))
+                notice = Notice("$title to $label", listOf("Go there" to { goTo(dest) }, "Undo" to { undoBatch() }))
+            } else {
+                notice = Notice(
+                    if (copies) "Copy of $names added to $label, $number" else "$names moved to $label, $number",
+                    listOf(
+                        "Undo" to {
+                            restoreCb(undo)
+                            notice = Notice(if (copies) "The copy of $names is removed." else "Undone. $names is back where it was.")
+                        },
+                    ),
+                )
+                // Land on the card's new page, glowing.
+                searchSpot = dest to slot
+                if (dest in ids) goTo(dest) else goToPage(dest)
+            }
+        }
     }
 
     fun batchMoveToNewPage(from: List<PocketRef>) {
@@ -1345,14 +1410,33 @@ fun PageScreen(
         // picker is always reachable (on a big binder it used to sit off the screen,
         // so tapping a pocket showed "Here" but nothing could be moved).
         ModalBottomSheet(
-            onDismissRequest = { selected = null; moving = false },
+            onDismissRequest = { selected = null; moving = false; toSection = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = AppColors.Paper,
             // Only a light shade: the held card stays lifted above the dimmed page (see BinderSheet's menuAt).
             scrimColor = Color.Black.copy(alpha = 0.12f),
         ) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              if (moving && pocket.cardId != null) {
+              if (toSection && pocket.cardId != null) {
+                val here = sections.firstOrNull { sec -> sec.pages.any { it.id == pageId } }?.id
+                SectionMovePicker(
+                    title = "Move ${pocket.cardName ?: "this card"} to",
+                    spots = sectionSpots(1, here),
+                    binderColorHex = binderColorHex,
+                    footnote = "Only ${pocket.cardName ?: "this card"} moves. Every other card stays in its pocket.",
+                    onBack = { toSection = false },
+                    onPick = { id ->
+                        selected = null
+                        toSection = false
+                        cardsToSection(listOf(pageId to pocket.position), id, fromBatch = false)
+                    },
+                    onNewSection = {
+                        newSectionFor = listOf(pageId to pocket.position)
+                        selected = null
+                        toSection = false
+                    },
+                )
+              } else if (moving && pocket.cardId != null) {
                 MovePicker(
                     cardName = pocket.cardName ?: "this card",
                     pages = pageIds.mapIndexed { i, id -> PickerPage(id, i + 1, if (id == pageId) shownPockets else pageCards[id].orEmpty()) },
@@ -1408,6 +1492,13 @@ fun PageScreen(
                 SheetButton(if (pocket.cardId == null) "Choose card from list" else "Change card") { selected = null; onChooseCard(pocket.position) }
                 if (pocket.cardId != null) SheetButton("View card and price") { selected = null; onViewCard(pageId, pocket.position) }
                 if (pocket.cardId != null) SheetButton("Move to another page") { moving = true }
+                if (pocket.cardId != null && canEdit && onCardsToSection != null && sections.isNotEmpty()) {
+                    SheetButton("Move to a section") {
+                        // With only Main, there's nowhere else yet: go straight to making a section.
+                        if (sections.size > 1) toSection = true
+                        else { newSectionFor = listOf(pageId to pocket.position); selected = null }
+                    }
+                }
                 if (!pocket.isEmpty) SheetButton("Mark as empty pocket") { selected = null; onMarkEmpty(pocket.position) }
                 if (pocket.cardId != null || pocket.isEmpty) SheetButton("Clear pocket") { selected = null; onClear(pocket.position) }
               }
@@ -1417,23 +1508,61 @@ fun PageScreen(
 
     if (batchMoving) {
         ModalBottomSheet(
-            onDismissRequest = { batchMoving = false },
+            onDismissRequest = { batchMoving = false; batchToSection = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = AppColors.Paper,
         ) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
                 val ticked = tickedCards()
-                BatchMovePicker(
-                    cardCount = ticked.size,
-                    pages = pageIds.mapIndexed { i, id -> PickerPage(id, i + 1, pocketsOf(id)) },
-                    currentPageId = pageId,
-                    columns = columns,
-                    ticked = batch.picked.toSet(),
-                    onMove = { dest -> batchMoving = false; batchMove(ticked, dest) },
-                    onNewPage = { batchMoving = false; batchMoveToNewPage(ticked) },
-                )
+                if (batchToSection) {
+                    val n = ticked.size
+                    SectionMovePicker(
+                        title = "Move $n card${if (n == 1) "" else "s"} to",
+                        spots = sectionSpots(n, null),
+                        binderColorHex = binderColorHex,
+                        footnote = "Only the ticked cards move. Every other card stays in its pocket.",
+                        onBack = { batchToSection = false },
+                        onPick = { id -> batchMoving = false; batchToSection = false; cardsToSection(ticked, id, fromBatch = true) },
+                        onNewSection = { newSectionFor = ticked; batchMoving = false; batchToSection = false },
+                    )
+                } else {
+                    if (onCardsToSection != null && sections.isNotEmpty() && ticked.isNotEmpty()) {
+                        SheetButton("Move to a section instead") {
+                            if (sections.size > 1) batchToSection = true
+                            else { newSectionFor = ticked; batchMoving = false }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    BatchMovePicker(
+                        cardCount = ticked.size,
+                        pages = pageIds.mapIndexed { i, id -> PickerPage(id, i + 1, pocketsOf(id)) },
+                        currentPageId = pageId,
+                        columns = columns,
+                        ticked = batch.picked.toSet(),
+                        onMove = { dest -> batchMoving = false; batchMove(ticked, dest) },
+                        onNewPage = { batchMoving = false; batchMoveToNewPage(ticked) },
+                    )
+                }
             }
         }
+    }
+
+    newSectionFor?.let { from ->
+        val fromBatch = from.size > 1 || editing
+        val who = if (from.size == 1) pocketFor(from[0])?.cardName ?: "the card" else "the ${from.size} cards"
+        SectionDialog(
+            making = true,
+            startName = "",
+            startColor = com.hybrid87sg.bindertracker.data.BinderSections.nextColor(sections),
+            binderColorHex = binderColorHex,
+            isMain = false,
+            onDismiss = { newSectionFor = null },
+            forCards = who,
+            onSave = { name, colorHex, _ ->
+                newSectionFor = null
+                cardsToSection(from, null, name, colorHex, fromBatch = fromBatch)
+            },
+        )
     }
 
     if (searchOpen) {
